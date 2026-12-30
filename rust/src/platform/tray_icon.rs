@@ -1,0 +1,360 @@
+//! Native Windows 11 System Tray icon in Rust with live colored language badge (VI / あ / EN)
+//! and right-click context menu (Mode switch, Mini App toggle, Quit).
+
+use crate::core::engine::InputMode;
+
+#[cfg(windows)]
+pub mod win {
+    use super::*;
+    use std::ptr::null_mut;
+    use std::sync::{Arc, Mutex, OnceLock};
+    use std::thread;
+    use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+    use windows_sys::Win32::Graphics::Gdi::{
+        CreateBitmap, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontW, CreateSolidBrush, DeleteDC,
+        DeleteObject, DrawTextW, FillRect, GetDC, ReleaseDC, SelectObject, SetBkMode, SetTextColor, DT_CENTER,
+        DT_SINGLELINE, DT_VCENTER, TRANSPARENT,
+    };
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows_sys::Win32::UI::Shell::{
+        Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        AppendMenuW, CreateIconIndirect, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon,
+        DestroyMenu, DispatchMessageW, GetCursorPos, GetMessageW, PostMessageW, PostQuitMessage, RegisterClassW,
+        SetForegroundWindow, TrackPopupMenu, TranslateMessage, HICON, ICONINFO, MF_CHECKED, MF_POPUP,
+        MF_SEPARATOR, MF_STRING, MSG, TPM_BOTTOMALIGN, TPM_RIGHTBUTTON, WM_COMMAND, WM_DESTROY, WM_LBUTTONUP,
+        WM_RBUTTONUP, WM_USER, WNDCLASSW,
+    };
+
+    use crate::core::ai_coach::{config_path, format_vnd, AiCoachConfig, AiUsageStats, MODEL_PRESETS};
+    use crate::core::engine::TriKeyEngine;
+    use crate::miniapps::MiniAppHost;
+
+    const WM_TRAYICON: u32 = WM_USER + 20;
+    const WM_UPDATE_BADGE: u32 = WM_USER + 21;
+
+    const CMD_MODE_VI: usize = 1001;
+    const CMD_MODE_JP: usize = 1002;
+    const CMD_MODE_EN: usize = 1003;
+    const CMD_TOGGLE_MINIAPP: usize = 1004;
+    const CMD_QUIT: usize = 1005;
+    const CMD_AI_TOGGLE: usize = 1006;
+    const CMD_AI_OPEN_CONFIG: usize = 1007;
+    const CMD_MINI_CLICK_THROUGH: usize = 1008;
+    const CMD_VOCAB_MANAGER: usize = 1009;
+    const CMD_AI_RESET_USAGE: usize = 1010;
+    const CMD_AI_MODEL_BASE: usize = 1100;
+
+    struct TrayState {
+        engine: Arc<Mutex<TriKeyEngine>>,
+        miniapps: Arc<Mutex<MiniAppHost>>,
+        hwnd: Mutex<isize>,
+        current_icon: Mutex<isize>,
+    }
+
+    static TRAY_STATE: OnceLock<TrayState> = OnceLock::new();
+
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    fn mode_badge(mode: InputMode) -> (&'static str, u32, &'static str) {
+        match mode {
+            InputMode::AutoViEn => ("VI", 0x00EB6325, "TriKey [VI/EN] — Shift+Space: VI↔JP | Esc: VI/EN"),
+            InputMode::JpFlow => ("あ", 0x002626DC, "TriKey [日本語] — Shift+Space / Esc: về VI/EN"),
+            InputMode::EnOnly => ("EN", 0x00699605, "TriKey [EN] — Right-Click: Menu"),
+        }
+    }
+
+    unsafe fn create_badge_hicon(text: &str, bg_bgr: u32) -> HICON {
+        let size = 32i32;
+        let hdc_screen = GetDC(null_mut());
+        let hdc_mem = CreateCompatibleDC(hdc_screen);
+        let hbm_color = CreateCompatibleBitmap(hdc_screen, size, size);
+        let hbm_mask = CreateBitmap(size, size, 1, 1, null_mut());
+        let old_bm = SelectObject(hdc_mem, hbm_color as _);
+
+        let brush = CreateSolidBrush(bg_bgr);
+        let mut rc = RECT { left: 0, top: 0, right: size, bottom: size };
+        FillRect(hdc_mem, &rc, brush);
+        DeleteObject(brush as _);
+
+        SetBkMode(hdc_mem, TRANSPARENT as i32);
+        SetTextColor(hdc_mem, 0x00FFFFFF);
+        let font_h = if text.chars().count() == 1 { -22 } else { -18 };
+        let font_name = wide("Yu Gothic UI");
+        let hfont = CreateFontW(font_h, 0, 0, 0, 700, 0, 0, 0, 0, 0, 0, 0, 0, font_name.as_ptr());
+        let old_font = SelectObject(hdc_mem, hfont as _);
+        let txt_w = wide(text);
+        DrawTextW(hdc_mem, txt_w.as_ptr(), -1, &mut rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        SelectObject(hdc_mem, old_font);
+        DeleteObject(hfont as _);
+
+        SelectObject(hdc_mem, old_bm);
+        DeleteDC(hdc_mem);
+        ReleaseDC(null_mut(), hdc_screen);
+
+        let ii = ICONINFO {
+            fIcon: 1,
+            xHotspot: 0,
+            yHotspot: 0,
+            hbmMask: hbm_mask,
+            hbmColor: hbm_color,
+        };
+        let hicon = CreateIconIndirect(&ii);
+        DeleteObject(hbm_color as _);
+        DeleteObject(hbm_mask as _);
+        hicon
+    }
+
+    unsafe fn apply_tray_badge(hwnd: HWND, mode: InputMode, is_add: bool) {
+        let (badge, color, tip) = mode_badge(mode);
+        let new_icon = create_badge_hicon(badge, color);
+        let mut nid: NOTIFYICONDATAW = std::mem::zeroed();
+        nid.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
+        nid.hWnd = hwnd;
+        nid.uID = 1;
+        nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+        nid.uCallbackMessage = WM_TRAYICON;
+        nid.hIcon = new_icon;
+        let tip_u16: Vec<u16> = tip.encode_utf16().take(127).collect();
+        for (i, &c) in tip_u16.iter().enumerate() {
+            nid.szTip[i] = c;
+        }
+        Shell_NotifyIconW(if is_add { NIM_ADD } else { NIM_MODIFY }, &nid);
+
+        if let Some(st) = TRAY_STATE.get() {
+            let mut guard = st.current_icon.lock().unwrap();
+            let old = *guard;
+            *guard = new_icon as isize;
+            if old != 0 {
+                DestroyIcon(old as HICON);
+            }
+        }
+    }
+
+    unsafe fn show_context_menu(hwnd: HWND) {
+        let Some(st) = TRAY_STATE.get() else { return };
+        let cur_mode = st.engine.lock().unwrap().mode;
+        let mini_on = st.miniapps.lock().unwrap().is_running("jp_vocab");
+        let ai_cfg = AiCoachConfig::load_or_create();
+        let ai_usage = AiUsageStats::load();
+
+        let hmenu = CreatePopupMenu();
+        if hmenu.is_null() {
+            return;
+        }
+
+        let m_vi = wide("Chế độ: VI/EN (Việt - Anh tự động)");
+        let m_jp = wide("Chế độ: 日本語 (Tiếng Nhật — Shift+Space)");
+        let m_en = wide("Chế độ: EN (Thuần Tiếng Anh)");
+        let m_mini = wide("Mini App: Từ vựng Tiếng Nhật");
+        let m_vocab_mgr = wide("Mini App: Quản lý từ vựng (Thêm / Sửa / Xoá)");
+        let m_mini_ct = wide("Overlay: Bấm xuyên (Click-Through)");
+        let m_ai_on = wide("AI Coach: Gợi ý EN / JP");
+        let m_ai_models = wide("Chọn AI Model");
+        let m_ai_cfg = wide("Cài đặt AI API Key (mở ai_coach.json)");
+        let m_ai_usage = wide(&format!(
+            "Chi phí AI: {} ({} câu) — Bấm đặt lại",
+            format_vnd(ai_usage.total_milli_vnd),
+            ai_usage.total_requests
+        ));
+        let m_quit = wide("Thoát TriKey");
+
+        AppendMenuW(hmenu, MF_STRING | if cur_mode == InputMode::AutoViEn { MF_CHECKED } else { 0 }, CMD_MODE_VI, m_vi.as_ptr());
+        AppendMenuW(hmenu, MF_STRING | if cur_mode == InputMode::JpFlow { MF_CHECKED } else { 0 }, CMD_MODE_JP, m_jp.as_ptr());
+        AppendMenuW(hmenu, MF_STRING | if cur_mode == InputMode::EnOnly { MF_CHECKED } else { 0 }, CMD_MODE_EN, m_en.as_ptr());
+        AppendMenuW(hmenu, MF_SEPARATOR, 0, null_mut());
+        AppendMenuW(hmenu, MF_STRING | if mini_on { MF_CHECKED } else { 0 }, CMD_TOGGLE_MINIAPP, m_mini.as_ptr());
+        AppendMenuW(hmenu, MF_STRING, CMD_VOCAB_MANAGER, m_vocab_mgr.as_ptr());
+        AppendMenuW(hmenu, MF_SEPARATOR, 0, null_mut());
+        AppendMenuW(hmenu, MF_STRING | if ai_cfg.enabled { MF_CHECKED } else { 0 }, CMD_AI_TOGGLE, m_ai_on.as_ptr());
+
+        let hsub = CreatePopupMenu();
+        if !hsub.is_null() {
+            for (idx, preset) in MODEL_PRESETS.iter().enumerate() {
+                let lbl = wide(preset.label);
+                let checked = ai_cfg.provider == preset.provider && ai_cfg.model == preset.model;
+                AppendMenuW(
+                    hsub,
+                    MF_STRING | if checked { MF_CHECKED } else { 0 },
+                    CMD_AI_MODEL_BASE + idx,
+                    lbl.as_ptr(),
+                );
+            }
+            AppendMenuW(hmenu, MF_POPUP, hsub as usize, m_ai_models.as_ptr());
+        }
+        AppendMenuW(hmenu, MF_STRING, CMD_AI_OPEN_CONFIG, m_ai_cfg.as_ptr());
+        AppendMenuW(hmenu, MF_STRING, CMD_AI_RESET_USAGE, m_ai_usage.as_ptr());
+        AppendMenuW(hmenu, MF_SEPARATOR, 0, null_mut());
+        AppendMenuW(hmenu, MF_STRING | if ai_cfg.click_through { MF_CHECKED } else { 0 }, CMD_MINI_CLICK_THROUGH, m_mini_ct.as_ptr());
+        AppendMenuW(hmenu, MF_SEPARATOR, 0, null_mut());
+        AppendMenuW(hmenu, MF_STRING, CMD_QUIT, m_quit.as_ptr());
+
+        let mut pt = POINT { x: 0, y: 0 };
+        GetCursorPos(&mut pt);
+        SetForegroundWindow(hwnd);
+        TrackPopupMenu(hmenu, TPM_RIGHTBUTTON | TPM_BOTTOMALIGN, pt.x, pt.y, 0, hwnd, null_mut());
+        PostMessageW(hwnd, 0, 0, 0);
+        DestroyMenu(hmenu);
+    }
+
+    unsafe extern "system" fn tray_wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+        match msg {
+            WM_TRAYICON => {
+                let ev = lp as u32;
+                if ev == WM_LBUTTONUP {
+                    if let Some(st) = TRAY_STATE.get() {
+                        let new_mode = st.engine.lock().unwrap().toggle_vi_jp();
+                        apply_tray_badge(hwnd, new_mode, false);
+                    }
+                    return 0;
+                } else if ev == WM_RBUTTONUP {
+                    show_context_menu(hwnd);
+                    return 0;
+                }
+            }
+            WM_UPDATE_BADGE => {
+                if let Some(st) = TRAY_STATE.get() {
+                    let mode = st.engine.lock().unwrap().mode;
+                    apply_tray_badge(hwnd, mode, false);
+                }
+                return 0;
+            }
+            WM_COMMAND => {
+                let cmd = wp & 0xFFFF;
+                if let Some(st) = TRAY_STATE.get() {
+                    match cmd {
+                        CMD_MODE_VI => {
+                            let mut eng = st.engine.lock().unwrap();
+                            eng.mode = InputMode::AutoViEn;
+                            eng.reset_word();
+                            drop(eng);
+                            apply_tray_badge(hwnd, InputMode::AutoViEn, false);
+                        }
+                        CMD_MODE_JP => {
+                            let mut eng = st.engine.lock().unwrap();
+                            eng.mode = InputMode::JpFlow;
+                            eng.reset_word();
+                            drop(eng);
+                            apply_tray_badge(hwnd, InputMode::JpFlow, false);
+                        }
+                        CMD_MODE_EN => {
+                            let mut eng = st.engine.lock().unwrap();
+                            eng.mode = InputMode::EnOnly;
+                            eng.reset_word();
+                            drop(eng);
+                            apply_tray_badge(hwnd, InputMode::EnOnly, false);
+                        }
+                        CMD_TOGGLE_MINIAPP => {
+                            st.miniapps.lock().unwrap().toggle("jp_vocab");
+                        }
+                        CMD_VOCAB_MANAGER => {
+                            let mut host = st.miniapps.lock().unwrap();
+                            host.stop("jp_vocab_manager");
+                            host.start("jp_vocab_manager");
+                        }
+                        CMD_MINI_CLICK_THROUGH => {
+                            let mut cfg = AiCoachConfig::load_or_create();
+                            cfg.click_through = !cfg.click_through;
+                            let _ = cfg.save();
+                        }
+                        CMD_AI_TOGGLE => {
+                            let mut cfg = AiCoachConfig::load_or_create();
+                            cfg.enabled = !cfg.enabled;
+                            let _ = cfg.save();
+                            let mut host = st.miniapps.lock().unwrap();
+                            if cfg.enabled {
+                                host.start("ai_coach");
+                            } else {
+                                host.stop("ai_coach");
+                            }
+                        }
+                        CMD_AI_OPEN_CONFIG => {
+                            let _ = AiCoachConfig::load_or_create();
+                            let p = config_path();
+                            let _ = std::process::Command::new("notepad.exe").arg(p).spawn();
+                        }
+                        CMD_AI_RESET_USAGE => {
+                            let _ = AiUsageStats::default().save_atomic();
+                        }
+                        c if c >= CMD_AI_MODEL_BASE && c < CMD_AI_MODEL_BASE + MODEL_PRESETS.len() => {
+                            let preset = MODEL_PRESETS[c - CMD_AI_MODEL_BASE];
+                            let mut cfg = AiCoachConfig::load_or_create();
+                            cfg.provider = preset.provider.to_string();
+                            cfg.model = preset.model.to_string();
+                            let _ = cfg.save();
+                        }
+                        CMD_QUIT => {
+                            st.miniapps.lock().unwrap().stop_all();
+                            let mut nid: NOTIFYICONDATAW = std::mem::zeroed();
+                            nid.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
+                            nid.hWnd = hwnd;
+                            nid.uID = 1;
+                            Shell_NotifyIconW(NIM_DELETE, &nid);
+                            std::process::exit(0);
+                        }
+                        _ => {}
+                    }
+                }
+                return 0;
+            }
+            WM_DESTROY => {
+                let mut nid: NOTIFYICONDATAW = std::mem::zeroed();
+                nid.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
+                nid.hWnd = hwnd;
+                nid.uID = 1;
+                Shell_NotifyIconW(NIM_DELETE, &nid);
+                PostQuitMessage(0);
+                return 0;
+            }
+            _ => {}
+        }
+        DefWindowProcW(hwnd, msg, wp, lp)
+    }
+
+    pub fn notify_mode_changed() {
+        if let Some(st) = TRAY_STATE.get() {
+            let h = *st.hwnd.lock().unwrap();
+            if h != 0 {
+                unsafe {
+                    PostMessageW(h as HWND, WM_UPDATE_BADGE, 0, 0);
+                }
+            }
+        }
+    }
+
+    pub fn start_tray_thread(engine: Arc<Mutex<TriKeyEngine>>, miniapps: Arc<Mutex<MiniAppHost>>) {
+        let _ = TRAY_STATE.set(TrayState {
+            engine: engine.clone(),
+            miniapps,
+            hwnd: Mutex::new(0),
+            current_icon: Mutex::new(0),
+        });
+        thread::spawn(move || unsafe {
+            let hinst = GetModuleHandleW(null_mut());
+            let cls = wide("TriKeyRustTrayClass");
+            let wc = WNDCLASSW {
+                lpfnWndProc: Some(tray_wndproc),
+                hInstance: hinst,
+                lpszClassName: cls.as_ptr(),
+                ..std::mem::zeroed()
+            };
+            RegisterClassW(&wc);
+            let title = wide("TriKeyTray");
+            let hwnd = CreateWindowExW(0, cls.as_ptr(), title.as_ptr(), 0, 0, 0, 0, 0, null_mut(), null_mut(), hinst, null_mut());
+            if let Some(st) = TRAY_STATE.get() {
+                *st.hwnd.lock().unwrap() = hwnd as isize;
+            }
+            let init_mode = engine.lock().unwrap().mode;
+            apply_tray_badge(hwnd, init_mode, true);
+
+            let mut msg: MSG = std::mem::zeroed();
+            while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        });
+    }
+}

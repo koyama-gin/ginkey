@@ -1,0 +1,3 @@
+# TriKey Win11 core, Win32 hook/SendInput, and Touch UI use Python 3.11+ standard library only!
+# Optional dependency only needed if you want to package into a standalone .exe:
+pyinstaller>=6.0

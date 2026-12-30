@@ -1,0 +1,9 @@
+rust/target/
+**/__pycache__/
+*.pyc
+*.pyo
+python/build/
+python/dist/
+*.tmp
+.DS_Store
+Thumbs.db
