@@ -425,11 +425,11 @@ pub fn run_jp_vocab_manager_window() {
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DispatchMessageW, GetDlgItem, GetMessageW, GetSystemMetrics,
-        GetWindowTextW, LoadCursorW, PostQuitMessage, RegisterClassW, SendMessageW, SetWindowTextW, ShowWindow,
-        TranslateMessage, ES_AUTOHSCROLL, IDC_ARROW, LBS_NOTIFY, LB_ADDSTRING, LB_GETCURSEL, LB_RESETCONTENT,
-        LB_SETCURSEL, MSG, SM_CXSCREEN, SM_CYSCREEN, SW_SHOW, WM_COMMAND, WM_CREATE, WM_DESTROY, WM_SETFONT,
-        WNDCLASSW, WS_BORDER, WS_CAPTION, WS_CHILD, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
-        WS_VSCROLL,
+        GetWindowTextW, LoadCursorW, LoadIconW, PostQuitMessage, RegisterClassW, SendMessageW,
+        SetWindowTextW, ShowWindow, TranslateMessage, ES_AUTOHSCROLL, IDC_ARROW, LBS_NOTIFY, LB_ADDSTRING,
+        LB_GETCURSEL, LB_RESETCONTENT, LB_SETCURSEL, MSG, SM_CXSCREEN, SM_CYSCREEN, SW_SHOW, WM_COMMAND,
+        WM_CREATE, WM_DESTROY, WM_SETFONT, WNDCLASSW, WS_BORDER, WS_CAPTION, WS_CHILD, WS_OVERLAPPED,
+        WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
     };
 
     const ID_LIST: i32 = 101;
@@ -678,6 +678,7 @@ pub fn run_jp_vocab_manager_window() {
         let wc = WNDCLASSW {
             lpfnWndProc: Some(mgr_wndproc),
             hInstance: hinst,
+            hIcon: LoadIconW(hinst, 1usize as *const u16),
             hCursor: LoadCursorW(null_mut(), IDC_ARROW),
             hbrBackground: 6 as isize as _, // COLOR_WINDOW + 1
             lpszClassName: cls.as_ptr(),
