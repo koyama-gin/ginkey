@@ -276,3 +276,12 @@ fn test_japanese_compound_phrase_conversion() {
     assert_eq!(jp.get_candidates("shuuseionegaishimasu")[0], "修正お願いします");
     assert_eq!(jp.get_candidates("yoroshikuonegaishimasu")[0], "よろしくお願いします");
 }
+
+#[test]
+fn test_japanese_external_tsv_dict_loading() {
+    let mut jp = ginkey::core::japanese::JapaneseConverter::new();
+    let added = jp.load_tsv_str("ぎんきー\tGinkey\nしんこう\t進行,信仰\n");
+    assert!(added >= 2);
+    assert_eq!(jp.get_candidates("ginki-")[0], "Ginkey");
+    assert_eq!(jp.get_candidates("shinkou")[0], "進行");
+}

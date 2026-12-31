@@ -303,7 +303,55 @@ impl JapaneseConverter {
         for &(k, vals) in BUILTIN_JP_DICT {
             dict.insert(k.to_string(), vals.iter().map(|v| v.to_string()).collect());
         }
-        Self { dict }
+        let mut conv = Self { dict };
+        for path in Self::external_dict_paths() {
+            if path.exists() {
+                conv.load_tsv_file(&path);
+                break;
+            }
+        }
+        conv
+    }
+
+    pub fn external_dict_paths() -> Vec<std::path::PathBuf> {
+        let mut paths = Vec::new();
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(dir) = exe.parent() {
+                paths.push(dir.join("jp_dict.tsv"));
+            }
+        }
+        paths.push(crate::core::ai_coach::data_dir().join("jp_dict.tsv"));
+        paths
+    }
+
+    pub fn load_tsv_str(&mut self, content: &str) -> usize {
+        let mut added = 0usize;
+        for line in content.lines() {
+            let line = line.trim_end_matches('\r');
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let Some((reading, vals_str)) = line.split_once('\t') else { continue };
+            if reading.is_empty() || vals_str.is_empty() {
+                continue;
+            }
+            let entry = self.dict.entry(reading.to_string()).or_default();
+            for val in vals_str.split(',') {
+                let v = val.trim();
+                if !v.is_empty() && !entry.iter().any(|existing| existing == v) {
+                    entry.push(v.to_string());
+                    added += 1;
+                }
+            }
+        }
+        added
+    }
+
+    pub fn load_tsv_file(&mut self, path: &std::path::Path) -> usize {
+        match std::fs::read_to_string(path) {
+            Ok(content) => self.load_tsv_str(&content),
+            Err(_) => 0,
+        }
     }
 
     pub fn get_candidates(&self, romaji: &str) -> Vec<String> {
