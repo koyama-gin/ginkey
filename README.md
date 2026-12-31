@@ -39,6 +39,14 @@
 
 ---
 
+## Quick Start (Windows 11)
+
+1. Download **`Ginkey-v1.0.0-win-x64.zip`** from the [Releases](../../releases) page.
+2. Extract the archive (keep `jp_dict.tsv` next to `ginkey.exe` for the 89k+ offline Japanese dictionary).
+3. Run **`ginkey.exe`**. Right-click the tray icon (`VI` / `あ` / `EN`) to switch modes, manage Japanese vocab, edit snippets, or open `ai_coach.json` to add your AI API key.
+
+---
+
 ## Build from Source
 
 Requires Rust toolchain (`x86_64-pc-windows-gnu` with `windres` or MSVC Build Tools with `rc.exe`).
