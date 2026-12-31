@@ -1,5 +1,7 @@
 # Ginkey (Windows 11)
 
+**English** | [Tiếng Việt](README.vi.md)
+
 **Ginkey** is a lightweight, native-Rust Windows 11 trilingual smart IME (**Vietnamese Telex / English / Japanese**), paired with an **AI Bilingual Writing Coach** overlay and a **Japanese Vocabulary** mini-app.
 
 ---
