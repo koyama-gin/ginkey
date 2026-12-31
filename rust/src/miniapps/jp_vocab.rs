@@ -261,9 +261,9 @@ pub fn run_jp_vocab_window() {
             .modified()
             .ok()
             .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-            .map(|d| d.as_secs())
+            .map(|d| d.as_nanos() as u64)
             .unwrap_or(0);
-        len ^ (mtime << 16)
+        len ^ mtime
     }
 
     fn file_sig() -> u64 {
@@ -293,6 +293,10 @@ pub fn run_jp_vocab_window() {
                     CARD_IDX.store(pick_next_entry_idx(prev, len, now_seed()), Ordering::Relaxed);
                     InvalidateRect(hwnd, null_mut(), 1);
                 } else if wp == TIMER_POLL {
+                    if !crate::miniapps::is_parent_alive() {
+                        PostQuitMessage(0);
+                        return 0;
+                    }
                     let c_sig = path_sig(&config_path());
                     if c_sig != CFG_SIG.swap(c_sig, Ordering::Relaxed) {
                         let cfg = AiCoachConfig::load_or_create();

@@ -63,9 +63,9 @@ pub fn run_ai_coach_window() {
             .modified()
             .ok()
             .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-            .map(|d| d.as_secs())
+            .map(|d| d.as_nanos() as u64)
             .unwrap_or(0);
-        len ^ (mtime << 16)
+        len ^ mtime
     }
 
     fn wide(s: &str) -> Vec<u16> {
@@ -89,6 +89,10 @@ pub fn run_ai_coach_window() {
             WM_MOUSEACTIVATE => return MA_NOACTIVATE as LRESULT,
             WM_TIMER => {
                 if wp == TIMER_POLL {
+                    if !crate::miniapps::is_parent_alive() {
+                        PostQuitMessage(0);
+                        return 0;
+                    }
                     let mut need_repaint = false;
 
                     let c_sig = file_sig(&config_path());

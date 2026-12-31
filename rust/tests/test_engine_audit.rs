@@ -235,3 +235,34 @@ fn test_romaji_to_hiragana_utf8_safe() {
     assert_eq!(romaji_to_hiragana("việt", true), "ゔぃệt");
     assert_eq!(romaji_to_hiragana("vệt", true), "vệt");
 }
+
+#[test]
+fn test_tab_passthrough_in_en_only_and_code_apps() {
+    let mut eng = TriKeyEngine::new(TriKeyConfig::default());
+
+    // EnOnly: Tab must pass through
+    eng.mode = InputMode::EnOnly;
+    eng.handle_char('g');
+    eng.handle_char('i');
+    let act_en = eng.handle_tab();
+    assert!(!act_en.consume_key);
+    assert_eq!(eng.mode, InputMode::EnOnly);
+
+    // Code/Terminal app in AutoViEn: Tab must pass through for autocomplete
+    eng.set_active_app("windowsterminal.exe");
+    eng.handle_char('c');
+    eng.handle_char('d');
+    let act_term = eng.handle_tab();
+    assert!(!act_term.consume_key);
+    assert_eq!(eng.mode, InputMode::AutoViEn);
+
+    // Regular app in AutoViEn: Tab converts Japanese as expected
+    eng.set_active_app("notepad.exe");
+    for ch in "nihongo".chars() {
+        eng.handle_char(ch);
+    }
+    let act_jp = eng.handle_tab();
+    assert!(act_jp.consume_key);
+    assert_eq!(eng.mode, InputMode::JpFlow);
+    assert_eq!(eng.displayed_buffer, "日本語");
+}

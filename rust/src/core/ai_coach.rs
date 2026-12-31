@@ -858,14 +858,25 @@ fn winhttp_post_json(spec: &HttpRequestSpec) -> Result<String, String> {
     }
 
     unsafe {
+        const WINHTTP_ACCESS_AUTO_PROXY: u32 = 4;
+        const MAX_RESP_BYTES: usize = 256 * 1024;
         let agent = wide("TriKeyWin11/2.1");
-        let h_session = WinHttpOpen(
+        let mut h_session = WinHttpOpen(
             agent.as_ptr(),
-            WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+            WINHTTP_ACCESS_AUTO_PROXY,
             null(),
             null(),
             0,
         );
+        if h_session.is_null() {
+            h_session = WinHttpOpen(
+                agent.as_ptr(),
+                WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+                null(),
+                null(),
+                0,
+            );
+        }
         if h_session.is_null() {
             return Err("WinHttpOpen thất bại".to_string());
         }
@@ -931,13 +942,17 @@ fn winhttp_post_json(spec: &HttpRequestSpec) -> Result<String, String> {
 
         let mut resp = Vec::new();
         loop {
+            if resp.len() >= MAX_RESP_BYTES {
+                break;
+            }
             let mut avail: u32 = 0;
             if WinHttpQueryDataAvailable(h_request, &mut avail) == 0 || avail == 0 {
                 break;
             }
-            let mut chunk = vec![0u8; avail as usize];
+            let to_read = (avail as usize).min(MAX_RESP_BYTES - resp.len()) as u32;
+            let mut chunk = vec![0u8; to_read as usize];
             let mut read: u32 = 0;
-            if WinHttpReadData(h_request, chunk.as_mut_ptr() as *mut _, avail, &mut read) == 0 || read == 0 {
+            if WinHttpReadData(h_request, chunk.as_mut_ptr() as *mut _, to_read, &mut read) == 0 || read == 0 {
                 break;
             }
             resp.extend_from_slice(&chunk[..read as usize]);

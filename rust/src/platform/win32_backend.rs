@@ -359,9 +359,9 @@ pub mod win {
                         .modified()
                         .ok()
                         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                        .map(|d| d.as_secs())
+                        .map(|d| d.as_nanos() as u64)
                         .unwrap_or(0);
-                    len ^ (mt << 16)
+                    len ^ mt
                 })
                 .unwrap_or(0);
             if sig != SNIPPETS_SIG.load(Ordering::Relaxed) {

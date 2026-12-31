@@ -323,6 +323,27 @@ impl TriKeyEngine {
     pub fn handle_tab(&mut self) -> OutputAction {
         self.just_inserted_double_space = None;
         self.pending_double_space = false;
+        if self.mode == InputMode::EnOnly {
+            self.reset_word();
+            return OutputAction::passthrough();
+        }
+        if self.mode == InputMode::AutoViEn
+            && matches!(
+                self.active_app.as_str(),
+                "code.exe"
+                    | "windowsterminal.exe"
+                    | "cmd.exe"
+                    | "powershell.exe"
+                    | "pwsh.exe"
+                    | "pycharm64.exe"
+                    | "idea64.exe"
+                    | "devenv.exe"
+                    | "sublime_text.exe"
+            )
+        {
+            self.reset_word();
+            return OutputAction::passthrough();
+        }
         if self.raw_buffer.is_empty() {
             return OutputAction::passthrough();
         }
