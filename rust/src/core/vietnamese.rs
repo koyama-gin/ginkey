@@ -58,6 +58,7 @@ pub const ENGLISH_COMMON_WORDS: &[&str] = &[
     "boost",
     "boot",
     "bore",
+    "born",
     "boss",
     "boy",
     "branch",
@@ -67,6 +68,7 @@ pub const ENGLISH_COMMON_WORDS: &[&str] = &[
     "bug",
     "bugs",
     "build",
+    "burn",
     "but",
     "by",
     "call",
@@ -75,6 +77,7 @@ pub const ENGLISH_COMMON_WORDS: &[&str] = &[
     "cat",
     "chair",
     "char",
+    "charm",
     "chars",
     "chat",
     "check",
@@ -93,22 +96,26 @@ pub const ENGLISH_COMMON_WORDS: &[&str] = &[
     "cook",
     "cool",
     "core",
+    "corn",
     "could",
     "css",
     "cure",
     "cut",
     "cyber",
+    "dad",
     "dare",
     "dark",
     "data",
     "day",
     "debug",
+    "deed",
     "deep",
     "deploy",
     "design",
     "dev",
     "dict",
     "did",
+    "died",
     "diff",
     "do",
     "doc",
@@ -160,6 +167,7 @@ pub const ENGLISH_COMMON_WORDS: &[&str] = &[
     "great",
     "had",
     "hare",
+    "harm",
     "have",
     "he",
     "hello",
@@ -170,6 +178,7 @@ pub const ENGLISH_COMMON_WORDS: &[&str] = &[
     "him",
     "hire",
     "home",
+    "horn",
     "host",
     "html",
     "http",
@@ -243,6 +252,7 @@ pub const ENGLISH_COMMON_WORDS: &[&str] = &[
     "no",
     "none",
     "noon",
+    "norm",
     "not",
     "note",
     "notes",
@@ -349,6 +359,7 @@ pub const ENGLISH_COMMON_WORDS: &[&str] = &[
     "tasks",
     "team",
     "ten",
+    "term",
     "test",
     "tests",
     "text",
@@ -375,11 +386,13 @@ pub const ENGLISH_COMMON_WORDS: &[&str] = &[
     "took",
     "top",
     "tore",
+    "torn",
     "touch",
     "town",
     "tree",
     "true",
     "try",
+    "turn",
     "two",
     "type",
     "under",
@@ -547,7 +560,7 @@ pub fn is_valid_vietnamese_syllable(word: &str) -> bool {
     let nucleus: String = stripped[v_start..idx].iter().collect();
     let coda: String = stripped[idx..].iter().collect();
 
-    if nucleus.is_empty() || !VALID_NUCLEI.contains(&nucleus.as_str()) {
+    if nucleus.is_empty() || (!VALID_NUCLEI.contains(&nucleus.as_str()) && !(initial == "đ" && nucleus == "ie")) {
         return false;
     }
     if !VALID_CODAS.contains(&coda.as_str()) {
@@ -651,25 +664,34 @@ pub fn telex_process(raw: &str, modern_tone: bool, auto_english_restore: bool) -
     let mut tone: usize = 0;
     let mut modified = false;
     let mut escaped: HashSet<&'static str> = HashSet::new();
+    let mut last_escape: Option<(usize, &'static str)> = None;
 
-    for ch in raw_chars {
+    for (raw_idx, &ch) in raw_chars.iter().enumerate() {
         let low = ch.to_lowercase().next().unwrap_or(ch);
 
-        // dd -> đ
+        // dd -> đ (supports both adjacent "dd" and late "d" like "dieemrd" -> "điểm")
         if low == 'd' {
-            if let Some(&last) = chars.last() {
-                let last_low = last.to_lowercase().next().unwrap_or(last);
-                if last_low == 'd' && !escaped.contains("dd") {
-                    let u = last.is_uppercase();
-                    *chars.last_mut().unwrap() = apply_case('đ', u);
-                    modified = true;
-                    continue;
-                } else if last_low == 'đ' {
-                    let u = last.is_uppercase();
-                    *chars.last_mut().unwrap() = apply_case('d', u);
-                    chars.push(ch);
-                    escaped.insert("dd");
-                    continue;
+            let already_escaped_tone = escaped.contains("r")
+                || escaped.contains("s")
+                || escaped.contains("f")
+                || escaped.contains("x")
+                || escaped.contains("j");
+            if !already_escaped_tone {
+                if let Some(&first) = chars.first() {
+                    let first_low = first.to_lowercase().next().unwrap_or(first);
+                    if first_low == 'd' && !escaped.contains("dd") {
+                        let u = first.is_uppercase();
+                        chars[0] = apply_case('đ', u);
+                        modified = true;
+                        continue;
+                    } else if first_low == 'đ' {
+                        let u = first.is_uppercase();
+                        chars[0] = apply_case('d', u);
+                        chars.push(ch);
+                        escaped.insert("dd");
+                        last_escape = Some((raw_idx, "dd"));
+                        continue;
+                    }
                 }
             }
         }
@@ -694,6 +716,7 @@ pub fn telex_process(raw: &str, modern_tone: bool, auto_english_restore: bool) -
                     chars[found_idx] = with_tone(low, t, u);
                     chars.push(ch);
                     escaped.insert(esc_key);
+                    last_escape = Some((raw_idx, esc_key));
                     continue;
                 }
             }
@@ -768,6 +791,7 @@ pub fn telex_process(raw: &str, modern_tone: bool, auto_english_restore: bool) -
                     chars[i] = with_tone(rb, t, u);
                     chars.push(ch);
                     escaped.insert("w");
+                    last_escape = Some((raw_idx, "w"));
                     applied = true;
                     break;
                 }
@@ -780,7 +804,12 @@ pub fn telex_process(raw: &str, modern_tone: bool, auto_english_restore: bool) -
 
         // Tone keys: s, f, r, x, j, z
         if let Some(new_tone) = tone_key_index(low) {
-            if chars.iter().any(|&c| is_vowel_char(c)) {
+            let already_escaped_tone = escaped.contains("r")
+                || escaped.contains("s")
+                || escaped.contains("f")
+                || escaped.contains("x")
+                || escaped.contains("j");
+            if !already_escaped_tone && chars.iter().any(|&c| is_vowel_char(c)) {
                 let esc_k = match low {
                     's' => "s",
                     'f' => "f",
@@ -799,6 +828,7 @@ pub fn telex_process(raw: &str, modern_tone: bool, auto_english_restore: bool) -
                     tone = 0;
                     chars.push(ch);
                     escaped.insert(esc_k);
+                    last_escape = Some((raw_idx, esc_k));
                     continue;
                 } else if !escaped.contains(esc_k) {
                     tone = new_tone;
@@ -827,11 +857,24 @@ pub fn telex_process(raw: &str, modern_tone: bool, auto_english_restore: bool) -
 
     let result: String = chars.into_iter().collect();
     if auto_english_restore && modified && !is_valid_vietnamese_syllable(&result) {
-        let keep_escape = !escaped.is_empty() && raw.chars().count() >= 2 && {
-            let last_len = raw.chars().last().map(|c| c.len_utf8()).unwrap_or(0);
-            let prefix = &raw[..raw.len() - last_len];
-            let (prev_vi, prev_diac) = telex_process(prefix, modern_tone, false);
-            prev_diac && is_valid_vietnamese_syllable(&prev_vi)
+        let keep_escape = if let Some((esc_idx, esc_key)) = last_escape {
+            let prefix_chars_ok = esc_idx >= 1 && {
+                let prefix: String = raw_chars[..esc_idx].iter().collect();
+                let (prev_vi, prev_diac) = telex_process(&prefix, modern_tone, false);
+                prev_diac && is_valid_vietnamese_syllable(&prev_vi)
+            };
+            if !prefix_chars_ok {
+                false
+            } else if esc_idx + 1 == raw_chars.len() {
+                true
+            } else if matches!(esc_key, "r" | "x" | "j") {
+                let next_low = raw_chars[esc_idx + 1].to_ascii_lowercase();
+                !matches!(next_low, 'a' | 'e' | 'i' | 'o' | 'u' | 'y')
+            } else {
+                false
+            }
+        } else {
+            false
         };
         if !keep_escape {
             return (raw.to_string(), false);

@@ -60,6 +60,14 @@ fn looks_like_non_japanese_telex(raw: &str, modern_tone: bool) -> Option<String>
     }
 }
 
+#[derive(Debug, Clone)]
+struct CommittedWord {
+    raw: String,
+    displayed: String,
+    bypass_english: bool,
+    trailing_spaces: usize,
+}
+
 pub struct TriKeyEngine {
     pub config: TriKeyConfig,
     pub jp: JapaneseConverter,
@@ -71,6 +79,8 @@ pub struct TriKeyEngine {
     pub jp_candidates: Vec<String>,
     pub selected_candidate_idx: usize,
     pub jp_selecting: bool,
+    committed_words: Vec<CommittedWord>,
+    last_punct_at: Option<Instant>,
     last_jp_commit: Option<Instant>,
     last_committed_char: Option<char>,
     pending_double_space: bool,
@@ -92,6 +102,8 @@ impl TriKeyEngine {
             jp_candidates: Vec::new(),
             selected_candidate_idx: 0,
             jp_selecting: false,
+            committed_words: Vec::new(),
+            last_punct_at: None,
             last_jp_commit: None,
             last_committed_char: None,
             pending_double_space: false,
@@ -101,13 +113,31 @@ impl TriKeyEngine {
         }
     }
 
+    /// Prevent accidental VI->JP switch from fast Shift+Space rollover right after
+    /// sentence punctuation (e.g. ". " + Shift for capital letter) or uppercase acronyms (e.g. "AI ").
+    pub fn should_ignore_shift_space_toggle(&self) -> bool {
+        if self.mode != InputMode::AutoViEn {
+            return false;
+        }
+        if let Some(ts) = self.last_punct_at {
+            if ts.elapsed().as_millis() <= 600 {
+                return true;
+            }
+        }
+        self.raw_buffer
+            .chars()
+            .last()
+            .map(|c| c.is_ascii_uppercase())
+            .unwrap_or(false)
+    }
+
     pub fn toggle_vi_jp(&mut self) -> InputMode {
         self.mode = if self.mode == InputMode::JpFlow {
             InputMode::AutoViEn
         } else {
             InputMode::JpFlow
         };
-        self.reset_word();
+        self.reset_all_transient();
         self.mode
     }
 
@@ -122,6 +152,8 @@ impl TriKeyEngine {
 
     pub fn reset_all_transient(&mut self) {
         self.reset_word();
+        self.committed_words.clear();
+        self.last_punct_at = None;
         self.pending_double_space = false;
         self.just_inserted_double_space = None;
     }
@@ -272,12 +304,17 @@ impl TriKeyEngine {
             };
             act.text.push(mapped);
             self.reset_word();
+            self.committed_words.clear();
             self.last_jp_commit = Some(Instant::now());
             self.last_committed_char = Some(mapped);
             self.pending_double_space = false;
             return act;
         }
         self.reset_word();
+        self.committed_words.clear();
+        if matches!(ch, '.' | '!' | '?' | ',' | ':' | ';') {
+            self.last_punct_at = Some(Instant::now());
+        }
         self.last_committed_char = Some(ch);
         self.pending_double_space = false;
         OutputAction::emit(0, ch.to_string())
@@ -395,6 +432,7 @@ impl TriKeyEngine {
     pub fn handle_space(&mut self, from_touch: bool) -> OutputAction {
         let now = Instant::now();
         self.just_inserted_double_space = None;
+        self.last_punct_at = None;
 
         if self.mode == InputMode::JpFlow && !self.raw_buffer.is_empty() {
             // Smart English rescue for words like "is" -> "いs"
@@ -462,6 +500,21 @@ impl TriKeyEngine {
         }
 
         let last_ch = self.displayed_buffer.chars().last().or(self.last_committed_char);
+        if self.mode == InputMode::AutoViEn {
+            if !self.raw_buffer.is_empty() {
+                self.committed_words.push(CommittedWord {
+                    raw: self.raw_buffer.clone(),
+                    displayed: self.displayed_buffer.clone(),
+                    bypass_english: self.bypass_english_for_word,
+                    trailing_spaces: 1,
+                });
+                if self.committed_words.len() > 16 {
+                    self.committed_words.remove(0);
+                }
+            } else if let Some(prev) = self.committed_words.last_mut() {
+                prev.trailing_spaces += 1;
+            }
+        }
         self.reset_word();
         if let Some(lc) = last_ch {
             let is_word = lc.is_alphanumeric() || (is_japanese_char(lc) && !matches!(lc, '。' | '、' | '「' | '」'));
@@ -504,7 +557,7 @@ impl TriKeyEngine {
             }
         }
 
-        self.reset_word();
+        self.reset_all_transient();
         self.last_committed_char = Some('\n');
         if self.mode == InputMode::JpFlow && self.config.auto_exit_jp_on_newline {
             self.mode = InputMode::AutoViEn;
@@ -518,6 +571,19 @@ impl TriKeyEngine {
             return OutputAction::emit(inserted.chars().count(), "  ");
         }
         if self.raw_buffer.is_empty() {
+            if self.mode == InputMode::AutoViEn {
+                if let Some(last) = self.committed_words.last_mut() {
+                    if last.trailing_spaces > 1 {
+                        last.trailing_spaces -= 1;
+                    } else if let Some(restored) = self.committed_words.pop() {
+                        self.raw_buffer = restored.raw;
+                        self.displayed_buffer = restored.displayed;
+                        self.bypass_english_for_word = restored.bypass_english;
+                        self.last_committed_char = self.displayed_buffer.chars().last();
+                        return OutputAction::passthrough();
+                    }
+                }
+            }
             self.last_committed_char = None;
             return OutputAction::passthrough();
         }

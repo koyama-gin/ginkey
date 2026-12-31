@@ -287,3 +287,161 @@ fn test_japanese_external_tsv_dict_loading() {
     assert_eq!(jp.get_candidates("ginki-")[0], "Ginkey");
     assert_eq!(jp.get_candidates("shinkou")[0], "進行");
 }
+
+#[test]
+fn test_r_english_words_and_midword_rr_escape() {
+    // Common English -rn / -rm words stay English directly
+    for word in ["corn", "born", "horn", "torn", "burn", "turn", "norm", "harm", "term", "charm"] {
+        assert_eq!(telex_process(word, true, true).0, word, "word={}", word);
+    }
+
+    // Mid-word double-r escape followed by consonant stays escaped (never "corrn" / "barrn" / "carrs")
+    assert_eq!(telex_process("corrn", true, true).0, "corn");
+    assert_eq!(telex_process("barrn", true, true).0, "barn");
+    assert_eq!(telex_process("carrs", true, true).0, "cars");
+    assert_eq!(telex_process("borrn", true, true).0, "born");
+    assert_eq!(telex_process("turrn", true, true).0, "turn");
+
+    // English double-r followed by vowel & double-s/f + consonant stay intact
+    for word in ["carry", "borrow", "correct", "current", "carrot", "sorry", "password", "offline"] {
+        assert_eq!(telex_process(word, true, true).0, word, "word={}", word);
+    }
+
+    // Vietnamese "điểm" (ddieemr / ddiemer / ddiemre) has no mid-word ddie flicker
+    assert_eq!(telex_process("ddie", true, true).0, "đie");
+    assert_eq!(telex_process("ddieemr", true, true).0, "điểm");
+    assert_eq!(telex_process("ddiemer", true, true).0, "điểm");
+    assert_eq!(telex_process("ddiemre", true, true).0, "điểm");
+}
+
+#[test]
+fn test_telex_free_order_permutations_and_late_d() {
+    let cases = [
+        // All common permutations of "điểm" including late 'd'
+        ("ddieemr", "điểm"),
+        ("ddiemer", "điểm"),
+        ("ddiemre", "điểm"),
+        ("dieemrd", "điểm"),
+        ("diemerd", "điểm"),
+        ("diemred", "điểm"),
+        ("dieermd", "điểm"),
+        ("diremed", "điểm"),
+        // Late 'd' with other Vietnamese words & orderings
+        ("duocwjd", "được"),
+        ("duocjwd", "được"),
+        ("duowcjd", "được"),
+        ("duongwfd", "đường"),
+        ("duongfwd", "đường"),
+        ("dongjod", "động"),
+        ("dongojd", "động"),
+        ("dienerd", "điển"),
+        ("dienred", "điển"),
+        ("dauafd", "đầu"),
+        ("dangd", "đang"),
+        ("depjd", "đẹp"),
+        ("doifwd", "đời"),
+        ("doifd", "đòi"),
+        ("dungfd", "đùng"),
+        ("dungwfd", "đừng"),
+        // Uppercase late 'd'
+        ("Dieemrd", "Điểm"),
+        ("Duocwjd", "Được"),
+        // Free-order tones & modifiers (non-đ words)
+        ("tiengse", "tiếng"),
+        ("tienges", "tiếng"),
+        ("vieetj", "việt"),
+        ("vietej", "việt"),
+        ("vietje", "việt"),
+        ("nguoiwf", "người"),
+        ("nguoifw", "người"),
+        ("truongwf", "trường"),
+        ("truongfw", "trường"),
+        ("chuongws", "chướng"),
+        ("chuongsw", "chướng"),
+        ("khuyeenx", "khuyễn"),
+        ("khuyenex", "khuyễn"),
+        ("khuyenxe", "khuyễn"),
+        // English words starting & ending with 'd' stay English
+        ("did", "did"),
+        ("dad", "dad"),
+        ("deed", "deed"),
+        ("died", "died"),
+        ("dead", "dead"),
+        ("dread", "dread"),
+        ("diamond", "diamond"),
+        ("download", "download"),
+        ("discord", "discord"),
+        ("dashboard", "dashboard"),
+        ("decided", "decided"),
+        ("defined", "defined"),
+        ("deleted", "deleted"),
+        ("dumped", "dumped"),
+    ];
+    for &(raw, expected) in &cases {
+        assert_eq!(telex_process(raw, true, true).0, expected, "raw={}", raw);
+    }
+}
+
+#[test]
+fn test_z_removes_tone_and_preserves_english_z_words() {
+    assert_eq!(telex_process("casz", true, true).0, "ca");
+    assert_eq!(telex_process("cafz", true, true).0, "ca");
+    assert_eq!(telex_process("carz", true, true).0, "ca");
+    assert_eq!(telex_process("caxz", true, true).0, "ca");
+    assert_eq!(telex_process("cajz", true, true).0, "ca");
+    assert_eq!(telex_process("banrz", true, true).0, "ban");
+    assert_eq!(telex_process("tieengsz", true, true).0, "tiêng");
+    assert_eq!(telex_process("ddieemrz", true, true).0, "điêm");
+    assert_eq!(telex_process("caszs", true, true).0, "cá");
+
+    for word in ["size", "zero", "zone", "lazy", "quiz", "crazy", "pizza", "amazing"] {
+        assert_eq!(telex_process(word, true, true).0, word, "word={}", word);
+    }
+}
+
+#[test]
+fn test_unikey_word_restore_on_backspace_and_z_edit() {
+    // Backspace into previous word ("bản ") then press 'z' -> "ban"
+    let mut ed = SimEditor::new();
+    ed.type_str("banr ");
+    assert_eq!(ed.text, "bản ");
+    ed.press_backspace();
+    assert_eq!(ed.text, "bản");
+    ed.type_str("z");
+    assert_eq!(ed.text, "ban");
+
+    // Backspace into "tieng " then add 'e' + 's' -> "tiếng"
+    let mut ed2 = SimEditor::new();
+    ed2.type_str("tieng ");
+    assert_eq!(ed2.text, "tieng ");
+    ed2.press_backspace();
+    ed2.type_str("es");
+    assert_eq!(ed2.text, "tiếng");
+
+    // Double space: 1st Backspace leaves a space, 2nd Backspace restores the word
+    let mut ed3 = SimEditor::new();
+    ed3.type_str("cas  ");
+    assert_eq!(ed3.text, "cá  ");
+    ed3.press_backspace();
+    assert_eq!(ed3.text, "cá ");
+    ed3.press_backspace();
+    assert_eq!(ed3.text, "cá");
+    ed3.type_str("z");
+    assert_eq!(ed3.text, "ca");
+}
+
+#[test]
+fn test_shift_space_rollover_guard_after_period_and_uppercase() {
+    let mut ed = SimEditor::new();
+    ed.type_str("xong.");
+    assert!(ed.engine.should_ignore_shift_space_toggle());
+    // After inserting Space, rollover guard clears
+    ed.type_str(" ");
+    assert!(!ed.engine.should_ignore_shift_space_toggle());
+
+    // After uppercase acronym "AI", Shift+Space rollover is guarded
+    ed.type_str("AI");
+    assert!(ed.engine.should_ignore_shift_space_toggle());
+    ed.type_str(" ");
+    assert!(!ed.engine.should_ignore_shift_space_toggle());
+}

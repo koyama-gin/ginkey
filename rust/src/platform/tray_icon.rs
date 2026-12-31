@@ -54,6 +54,7 @@ pub mod win {
     const CMD_AI_OPEN_HISTORY: usize = 1012;
     const CMD_OPEN_SNIPPETS: usize = 1013;
     const CMD_TOGGLE_STARTUP: usize = 1014;
+    const CMD_MINI_ALWAYS_ON_TOP: usize = 1015;
     const CMD_OUT_BOTH: usize = 1020;
     const CMD_OUT_EN: usize = 1021;
     const CMD_OUT_JP: usize = 1022;
@@ -168,6 +169,7 @@ pub mod win {
         let m_mini = wide("Mini App: Từ vựng Tiếng Nhật");
         let m_vocab_mgr = wide("Mini App: Quản lý từ vựng (Thêm / Sửa / Xoá)");
         let m_mini_ct = wide("Overlay: Bấm xuyên (Click-Through)");
+        let m_mini_top = wide("Overlay: Luôn nổi trên cùng (Always on Top)");
         let m_ai_on = wide("AI Coach: Gợi ý EN / JP");
         let m_ai_models = wide("Chọn AI Model");
         let m_ai_cfg = wide("Cài đặt AI API Key (mở ai_coach.json)");
@@ -224,6 +226,7 @@ pub mod win {
         AppendMenuW(hmenu, MF_STRING, CMD_AI_RESET_USAGE, m_ai_usage.as_ptr());
         AppendMenuW(hmenu, MF_SEPARATOR, 0, null_mut());
         AppendMenuW(hmenu, MF_STRING | if ai_cfg.click_through { MF_CHECKED } else { 0 }, CMD_MINI_CLICK_THROUGH, m_mini_ct.as_ptr());
+        AppendMenuW(hmenu, MF_STRING | if ai_cfg.always_on_top { MF_CHECKED } else { 0 }, CMD_MINI_ALWAYS_ON_TOP, m_mini_top.as_ptr());
         let hsub_op = CreatePopupMenu();
         if !hsub_op.is_null() {
             let l_lo = wide("Mờ nhiều (45%)");
@@ -318,6 +321,11 @@ pub mod win {
                         CMD_MINI_CLICK_THROUGH => {
                             let mut cfg = AiCoachConfig::load_or_create();
                             cfg.click_through = !cfg.click_through;
+                            let _ = cfg.save();
+                        }
+                        CMD_MINI_ALWAYS_ON_TOP => {
+                            let mut cfg = AiCoachConfig::load_or_create();
+                            cfg.always_on_top = !cfg.always_on_top;
                             let _ = cfg.save();
                         }
                         CMD_AI_TOGGLE => {

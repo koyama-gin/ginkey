@@ -36,6 +36,7 @@
 | `Ctrl + Alt + E` | Copy latest AI Coach **English** suggestion |
 | `Ctrl + Alt + J` | Copy latest AI Coach **Japanese** suggestion |
 | `Ctrl + Alt + A` | Toggle AI Coach on / off |
+| `Ctrl + Alt + T` | Toggle **Always on Top** for the active window |
 
 ---
 

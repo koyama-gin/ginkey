@@ -18,6 +18,7 @@ fn test_ai_coach_default_config_uses_cheapest_fast_model() {
     let cfg = AiCoachConfig::default();
     assert!(cfg.enabled);
     assert!(cfg.click_through);
+    assert!(cfg.always_on_top);
     assert_eq!(cfg.provider, "gemini");
     assert_eq!(cfg.model, "gemini-2.5-flash-lite");
     assert!(!MODEL_PRESETS.is_empty());
@@ -34,6 +35,7 @@ fn test_ai_coach_config_json_roundtrip() {
         model: "gpt-5-nano".to_string(),
         base_url: "https://custom.example.com/v1/chat/completions".to_string(),
         click_through: false,
+        always_on_top: false,
         output_mode: "en".to_string(),
         opacity: 115,
         vocab_interval_sec: 90,

@@ -74,6 +74,7 @@ pub struct AiCoachConfig {
     pub model: String,
     pub base_url: String,
     pub click_through: bool,
+    pub always_on_top: bool,
     pub output_mode: String,
     pub opacity: u8,
     pub vocab_interval_sec: u64,
@@ -89,6 +90,7 @@ impl Default for AiCoachConfig {
             model: "gemini-2.5-flash-lite".to_string(),
             base_url: String::new(),
             click_through: true,
+            always_on_top: true,
             output_mode: "both".to_string(),
             opacity: 185,
             vocab_interval_sec: 60,
@@ -360,13 +362,14 @@ pub fn extract_json_u64_field(json: &str, key: &str) -> Option<u64> {
 impl AiCoachConfig {
     pub fn to_json(&self) -> String {
         format!(
-            "{{\n  \"enabled\": {},\n  \"provider\": \"{}\",\n  \"api_key\": \"{}\",\n  \"model\": \"{}\",\n  \"base_url\": \"{}\",\n  \"click_through\": {},\n  \"output_mode\": \"{}\",\n  \"opacity\": {},\n  \"vocab_interval_sec\": {},\n  \"monthly_budget_vnd\": {}\n}}\n",
+            "{{\n  \"enabled\": {},\n  \"provider\": \"{}\",\n  \"api_key\": \"{}\",\n  \"model\": \"{}\",\n  \"base_url\": \"{}\",\n  \"click_through\": {},\n  \"always_on_top\": {},\n  \"output_mode\": \"{}\",\n  \"opacity\": {},\n  \"vocab_interval_sec\": {},\n  \"monthly_budget_vnd\": {}\n}}\n",
             self.enabled,
             json_escape(&self.provider),
             json_escape(&self.api_key),
             json_escape(&self.model),
             json_escape(&self.base_url),
             self.click_through,
+            self.always_on_top,
             json_escape(&self.output_mode),
             self.opacity,
             self.vocab_interval_sec,
@@ -397,6 +400,9 @@ impl AiCoachConfig {
         }
         if let Some(v) = extract_json_bool_field(s, "click_through") {
             cfg.click_through = v;
+        }
+        if let Some(v) = extract_json_bool_field(s, "always_on_top") {
+            cfg.always_on_top = v;
         }
         if let Some(v) = extract_json_string_field(s, "output_mode") {
             let m = v.trim().to_ascii_lowercase();

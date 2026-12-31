@@ -226,9 +226,10 @@ pub fn run_jp_vocab_window() {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, GetSystemMetrics, GetWindowLongPtrW,
         LoadCursorW, PostQuitMessage, RegisterClassW, SetLayeredWindowAttributes, SetTimer, SetWindowLongPtrW,
-        ShowWindow, SystemParametersInfoW, TranslateMessage, GWL_EXSTYLE, IDC_ARROW, LWA_ALPHA, MA_NOACTIVATE,
-        MSG, SM_CXSCREEN, SM_CYSCREEN, SPI_GETWORKAREA, SW_SHOWNOACTIVATE, WM_DESTROY, WM_MOUSEACTIVATE,
-        WM_PAINT, WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+        SetWindowPos, ShowWindow, SystemParametersInfoW, TranslateMessage, GWL_EXSTYLE, HWND_NOTOPMOST,
+        HWND_TOPMOST, IDC_ARROW, LWA_ALPHA, MA_NOACTIVATE, MSG, SM_CXSCREEN, SM_CYSCREEN, SPI_GETWORKAREA,
+        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_SHOWNOACTIVATE, WM_DESTROY, WM_MOUSEACTIVATE, WM_PAINT,
+        WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
         WS_EX_TRANSPARENT, WS_POPUP,
     };
 
@@ -239,6 +240,7 @@ pub fn run_jp_vocab_window() {
 
     static CARD_IDX: AtomicUsize = AtomicUsize::new(0);
     static CLICK_THROUGH: AtomicBool = AtomicBool::new(true);
+    static ALWAYS_ON_TOP: AtomicBool = AtomicBool::new(true);
     static LAST_OPACITY: AtomicU8 = AtomicU8::new(185);
     static LAST_INTERVAL_SEC: AtomicU64 = AtomicU64::new(60);
     static LAST_FILE_SIG: AtomicU64 = AtomicU64::new(0);
@@ -298,6 +300,18 @@ pub fn run_jp_vocab_window() {
                         let prev_ct = CLICK_THROUGH.swap(cfg.click_through, Ordering::Relaxed);
                         if prev_ct != cfg.click_through {
                             sync_click_through(hwnd, cfg.click_through);
+                        }
+                        if ALWAYS_ON_TOP.swap(cfg.always_on_top, Ordering::Relaxed) != cfg.always_on_top {
+                            let insert_after = if cfg.always_on_top { HWND_TOPMOST } else { HWND_NOTOPMOST };
+                            SetWindowPos(
+                                hwnd,
+                                insert_after,
+                                0,
+                                0,
+                                0,
+                                0,
+                                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                            );
                         }
                         if LAST_OPACITY.swap(cfg.opacity, Ordering::Relaxed) != cfg.opacity {
                             SetLayeredWindowAttributes(hwnd, 0, cfg.opacity, LWA_ALPHA);
@@ -382,6 +396,7 @@ pub fn run_jp_vocab_window() {
         let cfg = AiCoachConfig::load_or_create();
         CFG_SIG.store(path_sig(&config_path()), Ordering::Relaxed);
         CLICK_THROUGH.store(cfg.click_through, Ordering::Relaxed);
+        ALWAYS_ON_TOP.store(cfg.always_on_top, Ordering::Relaxed);
         let init_entries = load_vocab_or_init();
         let init_len = init_entries.len();
         let _ = ENTRIES.set(Mutex::new(init_entries));
@@ -406,7 +421,10 @@ pub fn run_jp_vocab_window() {
                 (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN) - 48)
             };
         let title = wide("Ginkey MiniApp JP Vocab");
-        let mut ex_style = WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_TOOLWINDOW;
+        let mut ex_style = WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
+        if cfg.always_on_top {
+            ex_style |= WS_EX_TOPMOST;
+        }
         if cfg.click_through {
             ex_style |= WS_EX_TRANSPARENT;
         }

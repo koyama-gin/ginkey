@@ -21,10 +21,11 @@ pub fn run_ai_coach_window() {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, GetSystemMetrics, GetWindowLongPtrW,
         LoadCursorW, PostQuitMessage, RegisterClassW, SetLayeredWindowAttributes, SetTimer, SetWindowLongPtrW,
-        SetWindowPos, ShowWindow, SystemParametersInfoW, TranslateMessage, GWL_EXSTYLE, IDC_ARROW, LWA_ALPHA,
-        MA_NOACTIVATE, MSG, SM_CXSCREEN, SM_CYSCREEN, SPI_GETWORKAREA, SWP_NOACTIVATE, SWP_NOZORDER, SW_HIDE,
-        SW_SHOWNOACTIVATE, WM_DESTROY, WM_MOUSEACTIVATE, WM_PAINT, WM_TIMER, WNDCLASSW, WS_EX_LAYERED,
-        WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+        SetWindowPos, ShowWindow, SystemParametersInfoW, TranslateMessage, GWL_EXSTYLE, HWND_NOTOPMOST,
+        HWND_TOPMOST, IDC_ARROW, LWA_ALPHA, MA_NOACTIVATE, MSG, SM_CXSCREEN, SM_CYSCREEN, SPI_GETWORKAREA,
+        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_SHOWNOACTIVATE, WM_DESTROY,
+        WM_MOUSEACTIVATE, WM_PAINT, WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+        WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
     };
 
     const OVERLAY_W: i32 = 240;
@@ -63,6 +64,7 @@ pub fn run_ai_coach_window() {
     static LAST_OPACITY: AtomicU8 = AtomicU8::new(185);
     static LAST_ENABLED: AtomicBool = AtomicBool::new(true);
     static CLICK_THROUGH: AtomicBool = AtomicBool::new(true);
+    static ALWAYS_ON_TOP: AtomicBool = AtomicBool::new(true);
     static CFG_SIG: AtomicU64 = AtomicU64::new(0);
     static USAGE_SIG: AtomicU64 = AtomicU64::new(0);
     static SUG_SIG: AtomicU64 = AtomicU64::new(0);
@@ -189,6 +191,19 @@ pub fn run_ai_coach_window() {
         }
     }
 
+    unsafe fn sync_always_on_top(hwnd: HWND, always_on_top: bool) {
+        let insert_after = if always_on_top { HWND_TOPMOST } else { HWND_NOTOPMOST };
+        SetWindowPos(
+            hwnd,
+            insert_after,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        );
+    }
+
     unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         match msg {
             WM_MOUSEACTIVATE => return MA_NOACTIVATE as LRESULT,
@@ -216,6 +231,9 @@ pub fn run_ai_coach_window() {
                     let prev_ct = CLICK_THROUGH.swap(cfg.click_through, Ordering::Relaxed);
                     if prev_ct != cfg.click_through {
                         sync_click_through(hwnd, cfg.click_through);
+                    }
+                    if ALWAYS_ON_TOP.swap(cfg.always_on_top, Ordering::Relaxed) != cfg.always_on_top {
+                        sync_always_on_top(hwnd, cfg.always_on_top);
                     }
                     if LAST_OPACITY.swap(cfg.opacity, Ordering::Relaxed) != cfg.opacity {
                         SetLayeredWindowAttributes(hwnd, 0, cfg.opacity, LWA_ALPHA);
@@ -439,6 +457,7 @@ pub fn run_ai_coach_window() {
         LAST_MILLI_VND.store(usage.total_milli_vnd, Ordering::Relaxed);
         let _ = CACHED_USAGE.set(Mutex::new(usage));
         CLICK_THROUGH.store(cfg.click_through, Ordering::Relaxed);
+        ALWAYS_ON_TOP.store(cfg.always_on_top, Ordering::Relaxed);
         SUG_SIG.store(file_sig(&suggestion_path()), Ordering::Relaxed);
         if let Some(sug) = AiSuggestion::load() {
             LAST_UPDATED_AT.store(sug.updated_at, Ordering::Relaxed);
@@ -460,7 +479,10 @@ pub fn run_ai_coach_window() {
         RegisterClassW(&wc);
         let (wa_right, wa_bottom) = work_area_bottom_right();
         let title = wide("Ginkey AI Coach");
-        let mut ex_style = WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_TOOLWINDOW;
+        let mut ex_style = WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
+        if cfg.always_on_top {
+            ex_style |= WS_EX_TOPMOST;
+        }
         if cfg.click_through {
             ex_style |= WS_EX_TRANSPARENT;
         }

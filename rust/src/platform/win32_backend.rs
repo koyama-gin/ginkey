@@ -75,10 +75,11 @@ pub mod win {
         VK_TAB, VK_V,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        CallNextHookEx, DispatchMessageW, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId,
-        PostThreadMessageW, SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, KBDLLHOOKSTRUCT,
-        LLKHF_INJECTED, MSG, MSLLHOOKSTRUCT, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_LBUTTONDOWN,
-        WM_MBUTTONDOWN, WM_QUIT, WM_RBUTTONDOWN, WM_SYSKEYDOWN,
+        CallNextHookEx, DispatchMessageW, GetForegroundWindow, GetMessageW, GetWindowLongPtrW,
+        GetWindowThreadProcessId, PostThreadMessageW, SetWindowPos, SetWindowsHookExW, TranslateMessage,
+        UnhookWindowsHookEx, GWL_EXSTYLE, HWND_NOTOPMOST, HWND_TOPMOST, KBDLLHOOKSTRUCT, LLKHF_INJECTED, MSG,
+        MSLLHOOKSTRUCT, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN,
+        WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_QUIT, WM_RBUTTONDOWN, WM_SYSKEYDOWN, WS_EX_TOPMOST,
     };
 
     use crate::core::ai_coach::{is_sensitive_app, AiCoachConfig, AiCoachWorker, AiSuggestion, SentenceTracker};
@@ -500,6 +501,26 @@ pub mod win {
                         });
                         return 1;
                     }
+                    if ctrl && alt && !win && vk == b'T' as u16 {
+                        thread::spawn(|| unsafe {
+                            let fg = GetForegroundWindow();
+                            if !fg.is_null() {
+                                let ex = GetWindowLongPtrW(fg, GWL_EXSTYLE);
+                                let is_top = (ex & (WS_EX_TOPMOST as isize)) != 0;
+                                let insert_after = if is_top { HWND_NOTOPMOST } else { HWND_TOPMOST };
+                                SetWindowPos(
+                                    fg,
+                                    insert_after,
+                                    0,
+                                    0,
+                                    0,
+                                    0,
+                                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                                );
+                            }
+                        });
+                        return 1;
+                    }
 
                     if ctrl || alt || win {
                         if !is_modifier_vk(vk) {
@@ -557,7 +578,7 @@ pub mod win {
                             None
                         };
                         if let Some(s_act) = snippet_hit {
-                            eng.reset_word();
+                            eng.reset_all_transient();
                             drop(eng);
                             st.injector.send(s_act, &app);
                             return 1;
@@ -566,10 +587,14 @@ pub mod win {
 
                     let prev_mode = eng.mode;
                     let act = if vk == VK_SPACE && shift {
-                        eng.toggle_vi_jp();
-                        drop(eng);
-                        crate::platform::tray_icon::win::notify_mode_changed();
-                        return 1;
+                        if eng.should_ignore_shift_space_toggle() {
+                            eng.handle_space(false)
+                        } else {
+                            eng.toggle_vi_jp();
+                            drop(eng);
+                            crate::platform::tray_icon::win::notify_mode_changed();
+                            return 1;
+                        }
                     } else if vk == VK_SPACE {
                         eng.handle_space(false)
                     } else if vk == VK_TAB {
