@@ -11,12 +11,22 @@ const LEGACY_VALUE_NAME: &str = "TriKeyWin11";
 pub fn is_startup_enabled() -> bool {
     use std::os::windows::process::CommandExt;
     use std::process::Command;
-    Command::new("reg")
+    let Ok(exe) = std::env::current_exe() else {
+        return false;
+    };
+    let expected = exe.display().to_string().to_ascii_lowercase();
+    let Ok(out) = Command::new("reg")
         .args(["query", RUN_KEY, "/v", VALUE_NAME])
         .creation_flags(0x08000000) // CREATE_NO_WINDOW
         .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false)
+    else {
+        return false;
+    };
+    if !out.status.success() {
+        return false;
+    }
+    let stdout = String::from_utf8_lossy(&out.stdout).to_ascii_lowercase();
+    stdout.contains(&expected)
 }
 
 #[cfg(windows)]

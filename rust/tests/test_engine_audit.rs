@@ -445,3 +445,52 @@ fn test_shift_space_rollover_guard_after_period_and_uppercase() {
     ed.type_str(" ");
     assert!(!ed.engine.should_ignore_shift_space_toggle());
 }
+
+#[test]
+fn test_full_audit_english_w_escape_tab_guard_and_extended_romaji() {
+    // Common English words that previously collided with Vietnamese
+    for word in [
+        "has", "his", "now", "how", "row", "low", "box", "tax", "mix", "var", "dir",
+        "bus", "gas", "cows", "rows", "lows", "runs", "tips", "maps", "bits", "bots",
+        "dots", "pics", "sums", "nums", "it's", "don't", "he's",
+    ] {
+        assert_eq!(telex_process(word, true, true).0, word, "word={}", word);
+    }
+
+    // Mid-word 'ww' escape followed by consonant stays escaped
+    assert_eq!(telex_process("cowws", true, true).0, "cows");
+    assert_eq!(telex_process("bowws", true, true).0, "bows");
+    assert_eq!(telex_process("rowws", true, true).0, "rows");
+
+    // Tab in AutoViEn must NOT hijack non-Romaji usernames/English or Vietnamese words
+    let mut eng = TriKeyEngine::new(TriKeyConfig::default());
+    eng.set_active_app("chrome.exe");
+    for ch in "sondv".chars() {
+        eng.handle_char(ch);
+    }
+    let act1 = eng.handle_tab();
+    assert!(!act1.consume_key);
+    assert_eq!(eng.mode, InputMode::AutoViEn);
+
+    for ch in "tieengs".chars() {
+        eng.handle_char(ch);
+    }
+    let act2 = eng.handle_tab();
+    assert!(!act2.consume_key);
+    assert_eq!(eng.mode, InputMode::AutoViEn);
+
+    // Pure Romaji in AutoViEn still converts on Tab
+    for ch in "nihongo".chars() {
+        eng.handle_char(ch);
+    }
+    let act3 = eng.handle_tab();
+    assert!(act3.consume_key);
+    assert_eq!(eng.mode, InputMode::JpFlow);
+    assert_eq!(eng.displayed_buffer, "日本語");
+
+    // Extended Romaji table
+    assert_eq!(romaji_to_hiragana("jyaa", true), "じゃあ");
+    assert_eq!(romaji_to_hiragana("jyanken", true), "じゃんけん");
+    assert_eq!(romaji_to_hiragana("tsa", true), "つぁ");
+    assert_eq!(romaji_to_hiragana("whi", true), "うぃ");
+}

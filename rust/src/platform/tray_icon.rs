@@ -142,7 +142,7 @@ pub mod win {
         Shell_NotifyIconW(if is_add { NIM_ADD } else { NIM_MODIFY }, &nid);
 
         if let Some(st) = TRAY_STATE.get() {
-            let mut guard = st.current_icon.lock().unwrap();
+            let mut guard = st.current_icon.lock().unwrap_or_else(|e| e.into_inner());
             let old = *guard;
             *guard = new_icon as isize;
             if old != 0 {
@@ -153,8 +153,8 @@ pub mod win {
 
     unsafe fn show_context_menu(hwnd: HWND) {
         let Some(st) = TRAY_STATE.get() else { return };
-        let cur_mode = st.engine.lock().unwrap().mode;
-        let mini_on = st.miniapps.lock().unwrap().is_running("jp_vocab");
+        let cur_mode = st.engine.lock().unwrap_or_else(|e| e.into_inner()).mode;
+        let mini_on = st.miniapps.lock().unwrap_or_else(|e| e.into_inner()).is_running("jp_vocab");
         let ai_cfg = AiCoachConfig::load_or_create();
         let ai_usage = AiUsageStats::load();
 
@@ -257,7 +257,7 @@ pub mod win {
                 let ev = lp as u32;
                 if ev == WM_LBUTTONUP {
                     if let Some(st) = TRAY_STATE.get() {
-                        let new_mode = st.engine.lock().unwrap().toggle_vi_jp();
+                        let new_mode = st.engine.lock().unwrap_or_else(|e| e.into_inner()).toggle_vi_jp();
                         apply_tray_badge(hwnd, new_mode, false);
                     }
                     return 0;
@@ -268,7 +268,7 @@ pub mod win {
             }
             WM_UPDATE_BADGE => {
                 if let Some(st) = TRAY_STATE.get() {
-                    let mode = st.engine.lock().unwrap().mode;
+                    let mode = st.engine.lock().unwrap_or_else(|e| e.into_inner()).mode;
                     apply_tray_badge(hwnd, mode, false);
                 }
                 return 0;
@@ -276,7 +276,7 @@ pub mod win {
             WM_SYNC_AI_COACH => {
                 if let Some(st) = TRAY_STATE.get() {
                     let cfg = AiCoachConfig::load_or_create();
-                    let mut host = st.miniapps.lock().unwrap();
+                    let mut host = st.miniapps.lock().unwrap_or_else(|e| e.into_inner());
                     if cfg.enabled {
                         host.start("ai_coach");
                     } else {
@@ -290,31 +290,31 @@ pub mod win {
                 if let Some(st) = TRAY_STATE.get() {
                     match cmd {
                         CMD_MODE_VI => {
-                            let mut eng = st.engine.lock().unwrap();
+                            let mut eng = st.engine.lock().unwrap_or_else(|e| e.into_inner());
                             eng.mode = InputMode::AutoViEn;
                             eng.reset_word();
                             drop(eng);
                             apply_tray_badge(hwnd, InputMode::AutoViEn, false);
                         }
                         CMD_MODE_JP => {
-                            let mut eng = st.engine.lock().unwrap();
+                            let mut eng = st.engine.lock().unwrap_or_else(|e| e.into_inner());
                             eng.mode = InputMode::JpFlow;
                             eng.reset_word();
                             drop(eng);
                             apply_tray_badge(hwnd, InputMode::JpFlow, false);
                         }
                         CMD_MODE_EN => {
-                            let mut eng = st.engine.lock().unwrap();
+                            let mut eng = st.engine.lock().unwrap_or_else(|e| e.into_inner());
                             eng.mode = InputMode::EnOnly;
                             eng.reset_word();
                             drop(eng);
                             apply_tray_badge(hwnd, InputMode::EnOnly, false);
                         }
                         CMD_TOGGLE_MINIAPP => {
-                            st.miniapps.lock().unwrap().toggle("jp_vocab");
+                            st.miniapps.lock().unwrap_or_else(|e| e.into_inner()).toggle("jp_vocab");
                         }
                         CMD_VOCAB_MANAGER => {
-                            let mut host = st.miniapps.lock().unwrap();
+                            let mut host = st.miniapps.lock().unwrap_or_else(|e| e.into_inner());
                             host.stop("jp_vocab_manager");
                             host.start("jp_vocab_manager");
                         }
@@ -332,7 +332,7 @@ pub mod win {
                             let mut cfg = AiCoachConfig::load_or_create();
                             cfg.enabled = !cfg.enabled;
                             let _ = cfg.save();
-                            let mut host = st.miniapps.lock().unwrap();
+                            let mut host = st.miniapps.lock().unwrap_or_else(|e| e.into_inner());
                             if cfg.enabled {
                                 host.start("ai_coach");
                             } else {
@@ -446,7 +446,7 @@ pub mod win {
 
     pub fn notify_mode_changed() {
         if let Some(st) = TRAY_STATE.get() {
-            let h = *st.hwnd.lock().unwrap();
+            let h = *st.hwnd.lock().unwrap_or_else(|e| e.into_inner());
             if h != 0 {
                 unsafe {
                     PostMessageW(h as HWND, WM_UPDATE_BADGE, 0, 0);
@@ -457,7 +457,7 @@ pub mod win {
 
     pub fn notify_ai_toggled() {
         if let Some(st) = TRAY_STATE.get() {
-            let h = *st.hwnd.lock().unwrap();
+            let h = *st.hwnd.lock().unwrap_or_else(|e| e.into_inner());
             if h != 0 {
                 unsafe {
                     PostMessageW(h as HWND, WM_SYNC_AI_COACH, 0, 0);
@@ -486,9 +486,9 @@ pub mod win {
             let title = wide("GinkeyTray");
             let hwnd = CreateWindowExW(0, cls.as_ptr(), title.as_ptr(), 0, 0, 0, 0, 0, null_mut(), null_mut(), hinst, null_mut());
             if let Some(st) = TRAY_STATE.get() {
-                *st.hwnd.lock().unwrap() = hwnd as isize;
+                *st.hwnd.lock().unwrap_or_else(|e| e.into_inner()) = hwnd as isize;
             }
-            let init_mode = engine.lock().unwrap().mode;
+            let init_mode = engine.lock().unwrap_or_else(|e| e.into_inner()).mode;
             apply_tray_badge(hwnd, init_mode, true);
 
             let mut msg: MSG = std::mem::zeroed();

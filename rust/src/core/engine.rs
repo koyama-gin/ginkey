@@ -12,7 +12,7 @@ use std::time::Instant;
 use super::config::TriKeyConfig;
 use super::japanese::{is_japanese_char, romaji_to_hiragana, JapaneseConverter};
 use super::kana_flick::cycle_kana_modifier;
-use super::vietnamese::{is_english_common, is_valid_vietnamese_syllable, telex_process};
+use super::vietnamese::{has_viet_diacritic, is_english_common, is_valid_vietnamese_syllable, telex_process};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InputMode {
@@ -385,6 +385,17 @@ impl TriKeyEngine {
             return OutputAction::passthrough();
         }
         let is_kana = self.raw_buffer.chars().next().map(is_japanese_char).unwrap_or(false);
+        if self.mode == InputMode::AutoViEn && !is_kana {
+            // Never hijack Tab on Vietnamese words or non-Romaji English/usernames (e.g. "sondv", "total", "tiếng")
+            if has_viet_diacritic(&self.displayed_buffer)
+                || romaji_to_hiragana(&self.raw_buffer, true)
+                    .chars()
+                    .any(|c| c.is_ascii_alphabetic())
+            {
+                self.reset_word();
+                return OutputAction::passthrough();
+            }
+        }
         let cands = if is_kana {
             self.jp.get_candidates_from_hiragana(&self.raw_buffer)
         } else {

@@ -54,12 +54,15 @@ pub const ENGLISH_COMMON_WORDS: &[&str] = &[
     "be",
     "been",
     "big",
+    "bits",
     "book",
     "boost",
     "boot",
     "bore",
     "born",
     "boss",
+    "bots",
+    "box",
     "boy",
     "branch",
     "brown",
@@ -69,6 +72,7 @@ pub const ENGLISH_COMMON_WORDS: &[&str] = &[
     "bugs",
     "build",
     "burn",
+    "bus",
     "but",
     "by",
     "call",
@@ -98,6 +102,7 @@ pub const ENGLISH_COMMON_WORDS: &[&str] = &[
     "core",
     "corn",
     "could",
+    "cows",
     "css",
     "cure",
     "cut",
@@ -117,12 +122,14 @@ pub const ENGLISH_COMMON_WORDS: &[&str] = &[
     "did",
     "died",
     "diff",
+    "dir",
     "do",
     "doc",
     "docker",
     "dog",
     "done",
     "door",
+    "dots",
     "down",
     "email",
     "end",
@@ -155,6 +162,7 @@ pub const ENGLISH_COMMON_WORDS: &[&str] = &[
     "free",
     "from",
     "fun",
+    "gas",
     "get",
     "git",
     "github",
@@ -168,6 +176,7 @@ pub const ENGLISH_COMMON_WORDS: &[&str] = &[
     "had",
     "hare",
     "harm",
+    "has",
     "have",
     "he",
     "hello",
@@ -177,9 +186,11 @@ pub const ENGLISH_COMMON_WORDS: &[&str] = &[
     "hide",
     "him",
     "hire",
+    "his",
     "home",
     "horn",
     "host",
+    "how",
     "html",
     "http",
     "https",
@@ -218,13 +229,16 @@ pub const ENGLISH_COMMON_WORDS: &[&str] = &[
     "loop",
     "loss",
     "lot",
+    "low",
     "lower",
+    "lows",
     "macos",
     "mail",
     "make",
     "makes",
     "man",
     "map",
+    "maps",
     "mare",
     "mass",
     "match",
@@ -235,6 +249,7 @@ pub const ENGLISH_COMMON_WORDS: &[&str] = &[
     "merge",
     "mess",
     "miss",
+    "mix",
     "mode",
     "model",
     "mood",
@@ -256,7 +271,9 @@ pub const ENGLISH_COMMON_WORDS: &[&str] = &[
     "not",
     "note",
     "notes",
+    "now",
     "null",
+    "nums",
     "of",
     "off",
     "ok",
@@ -282,6 +299,7 @@ pub const ENGLISH_COMMON_WORDS: &[&str] = &[
     "pay",
     "per",
     "phone",
+    "pics",
     "please",
     "pool",
     "poor",
@@ -313,7 +331,10 @@ pub const ENGLISH_COMMON_WORDS: &[&str] = &[
     "right",
     "room",
     "root",
+    "row",
+    "rows",
     "run",
+    "runs",
     "rust",
     "save",
     "say",
@@ -348,6 +369,7 @@ pub const ENGLISH_COMMON_WORDS: &[&str] = &[
     "stop",
     "store",
     "style",
+    "sums",
     "sun",
     "super",
     "sure",
@@ -357,6 +379,7 @@ pub const ENGLISH_COMMON_WORDS: &[&str] = &[
     "take",
     "task",
     "tasks",
+    "tax",
     "team",
     "ten",
     "term",
@@ -380,6 +403,7 @@ pub const ENGLISH_COMMON_WORDS: &[&str] = &[
     "those",
     "time",
     "tip",
+    "tips",
     "tire",
     "to",
     "token",
@@ -404,6 +428,7 @@ pub const ENGLISH_COMMON_WORDS: &[&str] = &[
     "user",
     "users",
     "value",
+    "var",
     "version",
     "very",
     "via",
@@ -647,8 +672,8 @@ pub fn telex_process(raw: &str, modern_tone: bool, auto_english_restore: bool) -
         return (String::new(), false);
     }
 
-    // Programming / URL / alphanumeric / camelCase fast-path
-    if raw.chars().any(|c| "_./:@#$%^&*+-=".contains(c) || c.is_ascii_digit()) {
+    // Programming / URL / alphanumeric / contractions / camelCase fast-path
+    if raw.chars().any(|c| "_./:@#$%^&*+-='".contains(c) || c.is_ascii_digit()) {
         return (raw.to_string(), false);
     }
     let raw_chars: Vec<char> = raw.chars().collect();
@@ -675,7 +700,8 @@ pub fn telex_process(raw: &str, modern_tone: bool, auto_english_restore: bool) -
                 || escaped.contains("s")
                 || escaped.contains("f")
                 || escaped.contains("x")
-                || escaped.contains("j");
+                || escaped.contains("j")
+                || escaped.contains("w");
             if !already_escaped_tone {
                 if let Some(&first) = chars.first() {
                     let first_low = first.to_lowercase().next().unwrap_or(first);
@@ -808,7 +834,8 @@ pub fn telex_process(raw: &str, modern_tone: bool, auto_english_restore: bool) -
                 || escaped.contains("s")
                 || escaped.contains("f")
                 || escaped.contains("x")
-                || escaped.contains("j");
+                || escaped.contains("j")
+                || escaped.contains("w");
             if !already_escaped_tone && chars.iter().any(|&c| is_vowel_char(c)) {
                 let esc_k = match low {
                     's' => "s",
@@ -867,7 +894,7 @@ pub fn telex_process(raw: &str, modern_tone: bool, auto_english_restore: bool) -
                 false
             } else if esc_idx + 1 == raw_chars.len() {
                 true
-            } else if matches!(esc_key, "r" | "x" | "j") {
+            } else if matches!(esc_key, "r" | "x" | "j" | "w") {
                 let next_low = raw_chars[esc_idx + 1].to_ascii_lowercase();
                 !matches!(next_low, 'a' | 'e' | 'i' | 'o' | 'u' | 'y')
             } else {

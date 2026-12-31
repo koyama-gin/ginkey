@@ -538,8 +538,8 @@ pub mod win {
                         return CallNextHookEx(null_mut(), code, wparam, lparam);
                     }
 
-                    // Navigation / Delete / Insert keys reset word state
-                    if matches!(vk, 0x21..=0x28 | 0x2D | 0x2E) {
+                    // Navigation / Delete / Insert / Numpad keys reset word state
+                    if matches!(vk, 0x21..=0x28 | 0x2D | 0x2E | 0x60..=0x6F) {
                         if let Ok(mut eng) = st.engine.lock() {
                             eng.reset_all_transient();
                         }
@@ -631,10 +631,20 @@ pub mod win {
                         st.injector.send(act, &app);
                         return 1;
                     }
-                    if vk == VK_BACK && !sensitive {
-                        if let Ok(mut tr) = st.tracker.lock() {
-                            tr.apply_action(1, "");
+                    if vk == VK_BACK {
+                        if !sensitive {
+                            if let Ok(mut tr) = st.tracker.lock() {
+                                tr.apply_action(1, "");
+                            }
                         }
+                        if st.injector.has_pending() {
+                            st.injector.send_vk_queued(VK_BACK);
+                            return 1;
+                        }
+                    }
+                    if vk == VK_TAB && st.injector.has_pending() {
+                        st.injector.send_vk_queued(VK_TAB);
+                        return 1;
                     }
                     if vk == VK_RETURN {
                         if !sensitive {
