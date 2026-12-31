@@ -176,8 +176,10 @@ fn test_set_active_app_resets_buffer_and_respects_code_apps() {
     assert_eq!(eng.active_app, "notepad.exe");
     assert_eq!(eng.mode, InputMode::AutoViEn);
 
-    let mut cfg_code = TriKeyConfig::default();
-    cfg_code.auto_disable_in_code_apps = true;
+    let cfg_code = TriKeyConfig {
+        auto_disable_in_code_apps: true,
+        ..Default::default()
+    };
     let mut eng_code = TriKeyEngine::new(cfg_code);
     eng_code.set_active_app("Code.exe");
     assert_eq!(eng_code.mode, InputMode::EnOnly);

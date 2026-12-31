@@ -16,22 +16,16 @@ pub struct ModelPreset {
 
 pub const MODEL_PRESETS: &[ModelPreset] = &[
     ModelPreset {
-        id: "gemini_lite",
-        provider: "gemini",
-        model: "gemini-3.5-flash-lite",
-        label: "Gemini 3.5 Flash-Lite (Mặc định · Mới & Nhanh)",
-    },
-    ModelPreset {
         id: "gemini_25_lite",
         provider: "gemini",
         model: "gemini-2.5-flash-lite",
-        label: "Gemini 2.5 Flash-Lite (Rẻ nhất $0.10/1M)",
+        label: "Gemini 2.5 Flash-Lite (Mặc định · Rẻ & Nhanh $0.10/1M)",
     },
     ModelPreset {
-        id: "gemini_flash",
+        id: "gemini_25_flash",
         provider: "gemini",
-        model: "gemini-3.6-flash",
-        label: "Gemini 3.6 Flash",
+        model: "gemini-2.5-flash",
+        label: "Gemini 2.5 Flash",
     },
     ModelPreset {
         id: "openai_nano",
@@ -48,8 +42,8 @@ pub const MODEL_PRESETS: &[ModelPreset] = &[
     ModelPreset {
         id: "openrouter_lite",
         provider: "openrouter",
-        model: "google/gemini-3.5-flash-lite",
-        label: "OpenRouter: Gemini 3.5 Flash-Lite",
+        model: "google/gemini-2.5-flash-lite",
+        label: "OpenRouter: Gemini 2.5 Flash-Lite",
     },
 ];
 
@@ -63,6 +57,12 @@ pub fn is_sensitive_app(app: &str) -> bool {
             | "enpass.exe"
             | "lastpass.exe"
             | "dashlane.exe"
+            | "cmd.exe"
+            | "powershell.exe"
+            | "pwsh.exe"
+            | "windowsterminal.exe"
+            | "putty.exe"
+            | "mstsc.exe"
     )
 }
 
@@ -86,7 +86,7 @@ impl Default for AiCoachConfig {
             enabled: true,
             provider: "gemini".to_string(),
             api_key: String::new(),
-            model: "gemini-3.5-flash-lite".to_string(),
+            model: "gemini-2.5-flash-lite".to_string(),
             base_url: String::new(),
             click_through: true,
             output_mode: "both".to_string(),
@@ -102,20 +102,18 @@ pub fn data_dir() -> PathBuf {
         if !home.trim().is_empty() {
             let new_dir = PathBuf::from(&home).join(".ginkey");
             let legacy_dir = PathBuf::from(&home).join(".trikey_win11");
-            if !new_dir.exists() && legacy_dir.exists() {
-                if fs::create_dir_all(&new_dir).is_ok() {
-                    for fname in [
-                        "ai_coach.json",
-                        "jp_vocab.json",
-                        "snippets.json",
-                        "ai_usage.json",
-                        "ai_history.json",
-                    ] {
-                        let src = legacy_dir.join(fname);
-                        let dst = new_dir.join(fname);
-                        if src.exists() && !dst.exists() {
-                            let _ = fs::copy(&src, &dst);
-                        }
+            if !new_dir.exists() && legacy_dir.exists() && fs::create_dir_all(&new_dir).is_ok() {
+                for fname in [
+                    "ai_coach.json",
+                    "jp_vocab.json",
+                    "snippets.json",
+                    "ai_usage.json",
+                    "ai_history.json",
+                ] {
+                    let src = legacy_dir.join(fname);
+                    let dst = new_dir.join(fname);
+                    if src.exists() && !dst.exists() {
+                        let _ = fs::copy(&src, &dst);
                     }
                 }
             }
@@ -123,6 +121,26 @@ pub fn data_dir() -> PathBuf {
         }
     }
     PathBuf::from(".")
+}
+
+pub fn write_atomic_retry(path: &std::path::Path, content: &str) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let tmp = path.with_extension("json.tmp");
+    fs::write(&tmp, content)?;
+    for attempt in 0..5 {
+        match fs::rename(&tmp, path) {
+            Ok(()) => return Ok(()),
+            Err(_) if attempt < 4 => {
+                thread::sleep(std::time::Duration::from_millis(15));
+            }
+            Err(_) => break,
+        }
+    }
+    let res = fs::write(path, content);
+    let _ = fs::remove_file(&tmp);
+    res
 }
 
 pub fn config_path() -> PathBuf {
@@ -411,13 +429,7 @@ impl AiCoachConfig {
     }
 
     pub fn save(&self) -> std::io::Result<()> {
-        let path = config_path();
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        let tmp = path.with_extension("json.tmp");
-        fs::write(&tmp, self.to_json())?;
-        fs::rename(&tmp, &path)
+        write_atomic_retry(&config_path(), &self.to_json())
     }
 }
 
@@ -435,10 +447,9 @@ pub fn parse_url(url: &str) -> Option<(bool, String, u16, String)> {
     let trimmed = url.trim();
     let (use_https, rest, default_port) = if let Some(r) = trimmed.strip_prefix("https://") {
         (true, r, 443u16)
-    } else if let Some(r) = trimmed.strip_prefix("http://") {
-        (false, r, 80u16)
     } else {
-        return None;
+        let r = trimmed.strip_prefix("http://")?;
+        (false, r, 80u16)
     };
 
     let (host_port, path) = match rest.find('/') {
@@ -680,13 +691,7 @@ impl AiSuggestion {
     }
 
     pub fn save_atomic(&self) -> std::io::Result<()> {
-        let path = suggestion_path();
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        let tmp = path.with_extension("json.tmp");
-        fs::write(&tmp, self.to_json())?;
-        fs::rename(&tmp, &path)
+        write_atomic_retry(&suggestion_path(), &self.to_json())
     }
 
     pub fn load() -> Option<Self> {
@@ -714,9 +719,7 @@ impl AiSuggestion {
             out.push_str(&format!("  {}{}\n", compact, comma));
         }
         out.push_str("]\n");
-        let tmp = path.with_extension("json.tmp");
-        fs::write(&tmp, out)?;
-        fs::rename(&tmp, &path)
+        write_atomic_retry(&path, &out)
     }
 }
 
@@ -1004,7 +1007,7 @@ pub fn model_price_usd_per_1m(model: &str) -> (f64, f64) {
     let m = model.trim().to_ascii_lowercase();
     if m.contains("2.5-flash-lite") {
         (0.10, 0.40)
-    } else if m.contains("3.5-flash-lite") {
+    } else if m.contains("2.5-flash") || m.contains("3.5-flash-lite") {
         (0.30, 2.50)
     } else if m.contains("3.6-flash") {
         (0.50, 3.00)
@@ -1119,13 +1122,7 @@ impl AiUsageStats {
     }
 
     pub fn save_atomic(&self) -> std::io::Result<()> {
-        let path = usage_path();
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        let tmp = path.with_extension("json.tmp");
-        fs::write(&tmp, self.to_json())?;
-        fs::rename(&tmp, &path)
+        write_atomic_retry(&usage_path(), &self.to_json())
     }
 
     pub fn record(&mut self, model: &str, in_tok: u64, out_tok: u64) -> u64 {
@@ -1155,9 +1152,9 @@ impl AiCoachWorker {
         thread::spawn(move || loop {
             let sentence = {
                 let (lock, cv) = &*worker_slot;
-                let mut guard = lock.lock().unwrap();
+                let mut guard = lock.lock().unwrap_or_else(|e| e.into_inner());
                 while guard.is_none() {
-                    guard = cv.wait(guard).unwrap();
+                    guard = cv.wait(guard).unwrap_or_else(|e| e.into_inner());
                 }
                 guard.take()
             };
@@ -1235,7 +1232,7 @@ impl AiCoachWorker {
 
     pub fn submit(&self, sentence: String) {
         let (lock, cv) = &*self.slot;
-        let mut guard = lock.lock().unwrap();
+        let mut guard = lock.lock().unwrap_or_else(|e| e.into_inner());
         *guard = Some(sentence);
         cv.notify_one();
     }

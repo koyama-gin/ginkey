@@ -58,7 +58,7 @@ fn main() {
         start_tray_thread(engine.clone(), miniapps.clone());
         let injector = Arc::new(Win32Injector::new());
         run_global_hook(engine, injector);
-        miniapps.lock().unwrap().stop_all();
+        miniapps.lock().unwrap_or_else(|e| e.into_inner()).stop_all();
         if !h_mutex.is_null() {
             unsafe { CloseHandle(h_mutex as _) };
         }

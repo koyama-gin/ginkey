@@ -14,8 +14,8 @@
   - `Tab` automatically passes through in `EN` mode and code/terminal apps (`code.exe`, `windowsterminal.exe`, `cmd.exe`, `powershell.exe`, etc.).
 - **AI Bilingual Writing Coach (`~/.ginkey/ai_coach.json`)**:
   - Translucent, click-through overlay that auto-expands upward to fit `EN`, `IPA` pronunciation, and `JP` suggestions.
-  - Supports **Gemini** (default `gemini-3.5-flash-lite`, thinking disabled for speed/cost), **OpenAI**, **Groq**, **OpenRouter**, or any OpenAI-compatible `base_url`.
-  - Tracks per-sentence and total estimated cost in VNĐ, saves last 50 suggestions to `ai_history.json`, and automatically skips password managers (`1password.exe`, `bitwarden.exe`, `keepassxc.exe`, etc.).
+  - Supports **Gemini** (default `gemini-2.5-flash-lite`, thinking disabled for speed/cost), **OpenAI**, **Groq**, **OpenRouter**, or any OpenAI-compatible `base_url`.
+  - Tracks per-sentence and total estimated cost in VNĐ, saves last 50 suggestions to `ai_history.json`, and automatically skips password managers (`1password.exe`, `bitwarden.exe`, `keepassxc.exe`, etc.) and terminal/remote apps (`cmd.exe`, `powershell.exe`, `windowsterminal.exe`, `putty.exe`, `mstsc.exe`).
 - **Japanese Vocab Mini-App (`~/.ginkey/jp_vocab.json`)**:
   - Compact bottom-right translucent click-through card with native **Add / Edit / Delete** Vocab Manager.
 - **Text Snippets / Macros (`~/.ginkey/snippets.json`)**:
@@ -66,6 +66,15 @@ Place `jp_dict.tsv` next to `ginkey.exe` (included in `Ginkey-v1.0.0-win-x64.zip
 ```powershell
 powershell -ExecutionPolicy Bypass -File rust\scripts\build_jp_dict.ps1
 ```
+
+## Notes & Privacy
+
+- **Windows SmartScreen**: Because `ginkey.exe` is an unsigned open-source binary, Windows SmartScreen may show *"Windows protected your PC"* on first launch — click **More info → Run anyway** (or build from source).
+- **Run at Windows Startup**: Enabling **"Khởi động cùng Windows"** registers the current `ginkey.exe` path under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (no Startup folder shortcut needed). If you later move `ginkey.exe` to another folder, toggle the setting off and on again from the tray menu to refresh the path.
+- **AI Coach Privacy**: Nothing is sent to any AI provider unless you manually configure an `api_key` in `~/.ginkey/ai_coach.json`. Password managers and terminal/remote apps are skipped automatically; your API key and last 50 suggestions (`~/.ginkey/ai_history.json`) are stored locally in plain JSON on your machine.
+- **Repository Structure**:
+  - `rust/` — **Active** native Windows 11 implementation (`ginkey.exe`) used for all releases.
+  - `python/` — **Legacy / Outdated** early prototype kept for historical reference only; do not use for production or new development.
 
 ## License
 

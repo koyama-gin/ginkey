@@ -7,7 +7,7 @@ pub fn should_use_clipboard_paste(text: &str, active_app: &str) -> bool {
         return false;
     }
     let has_cjk = text.chars().any(|c| (c as u32) >= 0x2E80);
-    let has_non_ascii = text.chars().any(|c| !c.is_ascii());
+    let has_non_ascii = !text.is_ascii();
     let app = active_app.to_lowercase();
     let slow_app = matches!(
         app.as_str(),
@@ -55,7 +55,7 @@ pub mod win {
     use super::*;
     use std::path::Path;
     use std::ptr::{copy_nonoverlapping, null_mut};
-    use std::sync::atomic::{AtomicIsize, AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicIsize, AtomicU32, AtomicUsize, Ordering};
     use std::sync::mpsc::{self, Sender};
     use std::sync::{Arc, Mutex, OnceLock};
     use std::thread;
@@ -66,7 +66,7 @@ pub mod win {
     };
     use windows_sys::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
     use windows_sys::Win32::System::Threading::{
-        OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
+        GetCurrentThreadId, OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
     };
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
         GetAsyncKeyState, GetKeyState, MapVirtualKeyW, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT,
@@ -76,9 +76,9 @@ pub mod win {
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         CallNextHookEx, DispatchMessageW, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId,
-        SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, KBDLLHOOKSTRUCT, LLKHF_INJECTED, MSG,
-        MSLLHOOKSTRUCT, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_LBUTTONDOWN, WM_MBUTTONDOWN,
-        WM_RBUTTONDOWN, WM_SYSKEYDOWN,
+        PostThreadMessageW, SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, KBDLLHOOKSTRUCT,
+        LLKHF_INJECTED, MSG, MSLLHOOKSTRUCT, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_LBUTTONDOWN,
+        WM_MBUTTONDOWN, WM_QUIT, WM_RBUTTONDOWN, WM_SYSKEYDOWN,
     };
 
     use crate::core::ai_coach::{is_sensitive_app, AiCoachConfig, AiCoachWorker, AiSuggestion, SentenceTracker};
@@ -170,6 +170,12 @@ pub mod win {
 
         pub fn has_pending(&self) -> bool {
             self.in_flight.load(Ordering::Acquire) > 0
+        }
+    }
+
+    impl Default for Win32Injector {
+        fn default() -> Self {
+            Self::new()
         }
     }
 
@@ -336,6 +342,7 @@ pub mod win {
     }
 
     static HOOK_STATE: OnceLock<HookState> = OnceLock::new();
+    static HOOK_THREAD_ID: AtomicU32 = AtomicU32::new(0);
     static LAST_FG_HWND: AtomicIsize = AtomicIsize::new(0);
     static LAST_FG_APP: OnceLock<Mutex<String>> = OnceLock::new();
     static SNIPPETS_SIG: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -521,7 +528,7 @@ pub mod win {
                         return CallNextHookEx(null_mut(), code, wparam, lparam);
                     }
 
-                    let mut eng = st.engine.lock().unwrap();
+                    let mut eng = st.engine.lock().unwrap_or_else(|e| e.into_inner());
                     let prev_app = eng.active_app.clone();
                     if let Some(app_name) = get_foreground_app_name() {
                         if app_name != "ginkey.exe" {
@@ -640,6 +647,15 @@ pub mod win {
         CallNextHookEx(null_mut(), code, wparam, lparam)
     }
 
+    pub fn request_hook_exit() {
+        let tid = HOOK_THREAD_ID.load(Ordering::Acquire);
+        if tid != 0 {
+            unsafe {
+                PostThreadMessageW(tid, WM_QUIT, 0, 0);
+            }
+        }
+    }
+
     pub fn run_global_hook(engine: Arc<Mutex<TriKeyEngine>>, injector: Arc<Win32Injector>) {
         let coach = Arc::new(AiCoachWorker::new());
         let _ = HOOK_STATE.set(HookState {
@@ -649,6 +665,7 @@ pub mod win {
             tracker: Mutex::new(SentenceTracker::new()),
         });
         unsafe {
+            HOOK_THREAD_ID.store(GetCurrentThreadId(), Ordering::Release);
             let kbd_hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(ll_keyboard_proc), null_mut(), 0);
             let mouse_hook = SetWindowsHookExW(WH_MOUSE_LL, Some(ll_mouse_proc), null_mut(), 0);
             let mut msg: MSG = std::mem::zeroed();

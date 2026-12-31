@@ -19,10 +19,10 @@ fn test_ai_coach_default_config_uses_cheapest_fast_model() {
     assert!(cfg.enabled);
     assert!(cfg.click_through);
     assert_eq!(cfg.provider, "gemini");
-    assert_eq!(cfg.model, "gemini-3.5-flash-lite");
+    assert_eq!(cfg.model, "gemini-2.5-flash-lite");
     assert!(!MODEL_PRESETS.is_empty());
     assert_eq!(MODEL_PRESETS[0].provider, "gemini");
-    assert_eq!(MODEL_PRESETS[0].model, "gemini-3.5-flash-lite");
+    assert_eq!(MODEL_PRESETS[0].model, "gemini-2.5-flash-lite");
 }
 
 #[test]
@@ -82,15 +82,17 @@ fn test_sentence_tracker_triggers_filters_and_resets() {
 
 #[test]
 fn test_build_request_spec_all_providers() {
-    let mut cfg = AiCoachConfig::default();
-    cfg.api_key = "AIzaTestKey".to_string();
+    let mut cfg = AiCoachConfig {
+        api_key: "AIzaTestKey".to_string(),
+        ..Default::default()
+    };
 
     // Gemini
     let g = build_request_spec(&cfg, "Hôm nay họp lúc mấy giờ?").unwrap();
     assert_eq!(g.host, "generativelanguage.googleapis.com");
     assert_eq!(g.port, 443);
     assert!(g.use_https);
-    assert!(g.path.contains("gemini-3.5-flash-lite:generateContent"));
+    assert!(g.path.contains("gemini-2.5-flash-lite:generateContent"));
     assert!(g.headers.iter().any(|(k, v)| k == "x-goog-api-key" && v == "AIzaTestKey"));
     assert!(g.body.contains("Hôm nay họp lúc mấy giờ?"));
     assert!(g.body.contains("\"thinkingBudget\":0"));
@@ -189,6 +191,9 @@ fn test_gemini_thought_part_ignored_and_sensitive_apps() {
     assert!(is_sensitive_app("1password.exe"));
     assert!(is_sensitive_app("Bitwarden.exe"));
     assert!(is_sensitive_app("keepassxc.exe"));
+    assert!(is_sensitive_app("powershell.exe"));
+    assert!(is_sensitive_app("windowsterminal.exe"));
+    assert!(is_sensitive_app("cmd.exe"));
     assert!(!is_sensitive_app("notepad.exe"));
     assert!(!is_sensitive_app("code.exe"));
 }

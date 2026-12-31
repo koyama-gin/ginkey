@@ -1,6 +1,6 @@
 //! Process-isolated Japanese Random Vocabulary Mini-App (Rust native) with JSON CRUD & Manager UI.
 
-use crate::core::ai_coach::{data_dir, extract_json_string_field, json_escape};
+use crate::core::ai_coach::{data_dir, extract_json_string_field, json_escape, write_atomic_retry};
 use std::fs;
 use std::path::PathBuf;
 
@@ -135,13 +135,7 @@ pub fn vocab_from_json(s: &str) -> Vec<VocabEntry> {
 }
 
 pub fn save_vocab(entries: &[VocabEntry]) -> std::io::Result<()> {
-    let path = vocab_path();
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    let tmp = path.with_extension("json.tmp");
-    fs::write(&tmp, vocab_to_json(entries))?;
-    fs::rename(&tmp, &path)
+    write_atomic_retry(&vocab_path(), &vocab_to_json(entries))
 }
 
 pub fn load_vocab_or_init() -> Vec<VocabEntry> {
@@ -170,7 +164,7 @@ pub fn vocab_add(entries: &mut Vec<VocabEntry>, entry: VocabEntry) -> bool {
     true
 }
 
-pub fn vocab_update(entries: &mut Vec<VocabEntry>, idx: usize, entry: VocabEntry) -> bool {
+pub fn vocab_update(entries: &mut [VocabEntry], idx: usize, entry: VocabEntry) -> bool {
     if idx >= entries.len() || entry.word.trim().is_empty() {
         return false;
     }
@@ -232,9 +226,10 @@ pub fn run_jp_vocab_window() {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, GetSystemMetrics, GetWindowLongPtrW,
         LoadCursorW, PostQuitMessage, RegisterClassW, SetLayeredWindowAttributes, SetTimer, SetWindowLongPtrW,
-        ShowWindow, TranslateMessage, GWL_EXSTYLE, IDC_ARROW, LWA_ALPHA, MA_NOACTIVATE, MSG, SM_CXSCREEN,
-        SM_CYSCREEN, SW_SHOWNOACTIVATE, WM_DESTROY, WM_MOUSEACTIVATE, WM_PAINT, WM_TIMER, WNDCLASSW,
-        WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+        ShowWindow, SystemParametersInfoW, TranslateMessage, GWL_EXSTYLE, IDC_ARROW, LWA_ALPHA, MA_NOACTIVATE,
+        MSG, SM_CXSCREEN, SM_CYSCREEN, SPI_GETWORKAREA, SW_SHOWNOACTIVATE, WM_DESTROY, WM_MOUSEACTIVATE,
+        WM_PAINT, WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+        WS_EX_TRANSPARENT, WS_POPUP,
     };
 
     const OVERLAY_W: i32 = 240;
@@ -403,8 +398,13 @@ pub fn run_jp_vocab_window() {
             ..std::mem::zeroed()
         };
         RegisterClassW(&wc);
-        let sw = GetSystemMetrics(SM_CXSCREEN);
-        let sh = GetSystemMetrics(SM_CYSCREEN);
+        let mut wa: RECT = std::mem::zeroed();
+        let (wa_right, wa_bottom) =
+            if SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut wa as *mut RECT as *mut _, 0) != 0 {
+                (wa.right, wa.bottom)
+            } else {
+                (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN) - 48)
+            };
         let title = wide("Ginkey MiniApp JP Vocab");
         let mut ex_style = WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_TOOLWINDOW;
         if cfg.click_through {
@@ -415,8 +415,8 @@ pub fn run_jp_vocab_window() {
             cls.as_ptr(),
             title.as_ptr(),
             WS_POPUP,
-            sw - 258,
-            sh - 138,
+            wa_right - OVERLAY_W - 18,
+            wa_bottom - OVERLAY_H - 12,
             OVERLAY_W,
             OVERLAY_H,
             null_mut(),
@@ -448,12 +448,14 @@ pub fn run_jp_vocab_manager_window() {
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DispatchMessageW, GetDlgItem, GetMessageW, GetSystemMetrics,
-        GetWindowTextW, LoadCursorW, LoadIconW, PostQuitMessage, RegisterClassW, SendMessageW,
+        GetWindowTextW, LoadCursorW, LoadIconW, PostQuitMessage, RegisterClassW, SendMessageW, SetTimer,
         SetWindowTextW, ShowWindow, TranslateMessage, ES_AUTOHSCROLL, IDC_ARROW, LBS_NOTIFY, LB_ADDSTRING,
         LB_GETCURSEL, LB_RESETCONTENT, LB_SETCURSEL, MSG, SM_CXSCREEN, SM_CYSCREEN, SW_SHOW, WM_COMMAND,
-        WM_CREATE, WM_DESTROY, WM_SETFONT, WNDCLASSW, WS_BORDER, WS_CAPTION, WS_CHILD, WS_OVERLAPPED,
+        WM_CREATE, WM_DESTROY, WM_SETFONT, WM_TIMER, WNDCLASSW, WS_BORDER, WS_CAPTION, WS_CHILD, WS_OVERLAPPED,
         WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
     };
+
+    const TIMER_MGR_POLL: usize = 1;
 
     const ID_LIST: i32 = 101;
     const ID_WORD: i32 = 102;
@@ -521,6 +523,7 @@ pub fn run_jp_vocab_manager_window() {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     unsafe fn create_ctrl(
         hinst: HINSTANCE,
         parent: HWND,
@@ -566,7 +569,7 @@ pub fn run_jp_vocab_manager_window() {
                 if font != 0 {
                     MGR_FONT.store(font, Ordering::Relaxed);
                 }
-                let f = if font != 0 { font } else { GetStockObject(DEFAULT_GUI_FONT as i32) as isize };
+                let f = if font != 0 { font } else { GetStockObject(DEFAULT_GUI_FONT) as isize };
 
                 create_ctrl(
                     hinst,
@@ -601,6 +604,13 @@ pub fn run_jp_vocab_manager_window() {
                 create_ctrl(hinst, hwnd, "BUTTON", "Mở JSON", WS_TABSTOP, 0, 330, 314, 102, 30, ID_BTN_JSON, f);
 
                 refresh_listbox(hwnd, Some(0));
+                SetTimer(hwnd, TIMER_MGR_POLL, 2_000, None);
+                return 0;
+            }
+            WM_TIMER => {
+                if wp == TIMER_MGR_POLL && !crate::miniapps::is_parent_alive() {
+                    PostQuitMessage(0);
+                }
                 return 0;
             }
             WM_COMMAND => {
@@ -708,12 +718,14 @@ pub fn run_jp_vocab_manager_window() {
         let _ = MGR_ENTRIES.set(Mutex::new(load_vocab_or_init()));
         let hinst = GetModuleHandleW(null_mut());
         let cls = wide("GinkeyVocabManagerClass");
+        #[allow(clippy::manual_dangling_ptr)]
+        let h_icon = LoadIconW(hinst, 1usize as *const u16);
         let wc = WNDCLASSW {
             lpfnWndProc: Some(mgr_wndproc),
             hInstance: hinst,
-            hIcon: LoadIconW(hinst, 1usize as *const u16),
+            hIcon: h_icon,
             hCursor: LoadCursorW(null_mut(), IDC_ARROW),
-            hbrBackground: 6 as isize as _, // COLOR_WINDOW + 1
+            hbrBackground: 6_isize as _, // COLOR_WINDOW + 1
             lpszClassName: cls.as_ptr(),
             ..std::mem::zeroed()
         };

@@ -1,6 +1,6 @@
 //! Text Snippet / Macro expansion module (e.g. ";ty" -> "Thank you very much!").
 
-use crate::core::ai_coach::{data_dir, extract_json_string_field, json_escape};
+use crate::core::ai_coach::{data_dir, extract_json_string_field, json_escape, write_atomic_retry};
 use std::fs;
 use std::path::PathBuf;
 
@@ -97,13 +97,7 @@ pub fn load_snippets_or_init() -> Vec<(String, String)> {
 }
 
 pub fn save_snippets(items: &[(String, String)]) -> std::io::Result<()> {
-    let path = snippets_path();
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    let tmp = path.with_extension("json.tmp");
-    fs::write(&tmp, snippets_to_json(items))?;
-    fs::rename(&tmp, &path)
+    write_atomic_retry(&snippets_path(), &snippets_to_json(items))
 }
 
 /// Check if `buf` ends with a snippet trigger (bounded by start-of-string or whitespace).

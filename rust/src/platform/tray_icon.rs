@@ -408,13 +408,14 @@ pub mod win {
                             let _ = cfg.save();
                         }
                         CMD_QUIT => {
-                            st.miniapps.lock().unwrap().stop_all();
+                            st.miniapps.lock().unwrap_or_else(|e| e.into_inner()).stop_all();
                             let mut nid: NOTIFYICONDATAW = std::mem::zeroed();
                             nid.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
                             nid.hWnd = hwnd;
                             nid.uID = 1;
                             Shell_NotifyIconW(NIM_DELETE, &nid);
-                            std::process::exit(0);
+                            crate::platform::win32_backend::win::request_hook_exit();
+                            PostQuitMessage(0);
                         }
                         _ => {}
                     }

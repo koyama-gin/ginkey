@@ -13,12 +13,9 @@ $tmp = Join-Path $env:TEMP "mozc_dictionary00.txt"
 Write-Host "[1/3] Downloading Mozc dictionary00.txt..."
 Invoke-WebRequest -Uri $url -OutFile $tmp -UseBasicParsing
 
-Write-Host "[2/3] Parsing and filtering (MaxCost=$MaxCost, MaxPerReading=$MaxPerReading)..."
-$map = [System.Collections.Generic.Dictionary[string, System.Collections.Generic.List[string]]]::new()
-$seen = [System.Collections.Generic.HashSet[string]]::new()
+Write-Host "[2/3] Parsing, deduplicating, and sorting by cost (MaxCost=$MaxCost, MaxPerReading=$MaxPerReading)..."
+$bestCost = [System.Collections.Generic.Dictionary[string, System.Collections.Generic.Dictionary[string, int]]]::new()
 
-# Collect (reading, cost, surface) into a temp list, sort by cost
-$entries = [System.Collections.Generic.List[object]]::new()
 $reader = [System.IO.StreamReader]::new($tmp, [System.Text.Encoding]::UTF8)
 while (-not $reader.EndOfStream) {
     $line = $reader.ReadLine()
@@ -33,28 +30,35 @@ while (-not $reader.EndOfStream) {
     if ([string]::IsNullOrEmpty($reading) -or [string]::IsNullOrEmpty($surface)) { continue }
     if ($surface -eq $reading) { continue }
 
-    $key = "$reading`t$surface"
-    if (-not $seen.Add($key)) { continue }
-    if (-not $map.ContainsKey($reading)) {
-        $map[$reading] = [System.Collections.Generic.List[string]]::new()
+    if (-not $bestCost.ContainsKey($reading)) {
+        $bestCost[$reading] = [System.Collections.Generic.Dictionary[string, int]]::new()
     }
-    $list = $map[$reading]
-    if ($list.Count -lt $MaxPerReading) {
-        $list.Add($surface)
+    $surfMap = $bestCost[$reading]
+    if (-not $surfMap.ContainsKey($surface) -or $cost -lt $surfMap[$surface]) {
+        $surfMap[$surface] = $cost
     }
 }
 $reader.Close()
 
-Write-Host "[3/3] Writing $OutPath ($($map.Count) readings)..."
+Write-Host "[3/3] Writing $OutPath ($($bestCost.Count) readings)..."
 $dir = Split-Path -Parent $OutPath
 if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
 $writer = [System.IO.StreamWriter]::new($OutPath, $false, [System.Text.Encoding]::UTF8)
-foreach ($kv in $map.GetEnumerator()) {
-    $joined = [string]::Join(",", $kv.Value)
-    $writer.WriteLine("$($kv.Key)`t$joined")
+foreach ($kv in $bestCost.GetEnumerator()) {
+    $pairs = [System.Collections.Generic.List[System.Collections.Generic.KeyValuePair[string, int]]]::new($kv.Value)
+    $pairs.Sort([System.Comparison[System.Collections.Generic.KeyValuePair[string, int]]]{
+        param($a, $b)
+        $a.Value.CompareTo($b.Value)
+    })
+    $take = [Math]::Min($MaxPerReading, $pairs.Count)
+    $top = New-Object string[] $take
+    for ($i = 0; $i -lt $take; $i++) {
+        $top[$i] = $pairs[$i].Key
+    }
+    $writer.WriteLine("$($kv.Key)`t$([string]::Join(',', $top))")
 }
 $writer.Close()
 Remove-Item -Force $tmp -ErrorAction SilentlyContinue
 
 $info = Get-Item $OutPath
-Write-Host ("[OK] Created {0} ({1:N0} KB, {2:N0} readings)" -f $info.FullName, ($info.Length / 1024), $map.Count)
+Write-Host ("[OK] Created {0} ({1:N0} KB, {2:N0} readings)" -f $info.FullName, ($info.Length / 1024), $bestCost.Count)

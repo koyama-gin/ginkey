@@ -21,17 +21,27 @@ pub fn run_ai_coach_window() {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, GetSystemMetrics, GetWindowLongPtrW,
         LoadCursorW, PostQuitMessage, RegisterClassW, SetLayeredWindowAttributes, SetTimer, SetWindowLongPtrW,
-        SetWindowPos, ShowWindow, TranslateMessage, GWL_EXSTYLE, IDC_ARROW, LWA_ALPHA, MA_NOACTIVATE, MSG,
-        SM_CXSCREEN, SM_CYSCREEN, SWP_NOACTIVATE, SWP_NOZORDER, SW_HIDE, SW_SHOWNOACTIVATE, WM_DESTROY,
-        WM_MOUSEACTIVATE, WM_PAINT, WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-        WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+        SetWindowPos, ShowWindow, SystemParametersInfoW, TranslateMessage, GWL_EXSTYLE, IDC_ARROW, LWA_ALPHA,
+        MA_NOACTIVATE, MSG, SM_CXSCREEN, SM_CYSCREEN, SPI_GETWORKAREA, SWP_NOACTIVATE, SWP_NOZORDER, SW_HIDE,
+        SW_SHOWNOACTIVATE, WM_DESTROY, WM_MOUSEACTIVATE, WM_PAINT, WM_TIMER, WNDCLASSW, WS_EX_LAYERED,
+        WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
     };
 
     const OVERLAY_W: i32 = 240;
     const MIN_H: i32 = 112;
     const MAX_H: i32 = 380;
-    const ANCHOR_BOTTOM_OFFSET: i32 = 144;
+    const WORKAREA_RIGHT_MARGIN: i32 = 18;
+    const WORKAREA_BOTTOM_OFFSET: i32 = 96;
     const TIMER_POLL: usize = 1;
+
+    unsafe fn work_area_bottom_right() -> (i32, i32) {
+        let mut wa: RECT = std::mem::zeroed();
+        if SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut wa as *mut RECT as *mut _, 0) != 0 {
+            (wa.right, wa.bottom)
+        } else {
+            (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN) - 48)
+        }
+    }
 
     fn short_model_label(model: &str) -> &str {
         model
@@ -153,13 +163,12 @@ pub fn run_ai_coach_window() {
         ReleaseDC(hwnd, hdc);
 
         if CUR_H.swap(new_h, Ordering::Relaxed) != new_h {
-            let sw = GetSystemMetrics(SM_CXSCREEN);
-            let sh = GetSystemMetrics(SM_CYSCREEN);
-            let y = (sh - ANCHOR_BOTTOM_OFFSET) - new_h;
+            let (wa_right, wa_bottom) = work_area_bottom_right();
+            let y = (wa_bottom - WORKAREA_BOTTOM_OFFSET) - new_h;
             SetWindowPos(
                 hwnd,
                 null_mut(),
-                sw - 258,
+                wa_right - OVERLAY_W - WORKAREA_RIGHT_MARGIN,
                 y,
                 OVERLAY_W,
                 new_h,
@@ -449,8 +458,7 @@ pub fn run_ai_coach_window() {
             ..std::mem::zeroed()
         };
         RegisterClassW(&wc);
-        let sw = GetSystemMetrics(SM_CXSCREEN);
-        let sh = GetSystemMetrics(SM_CYSCREEN);
+        let (wa_right, wa_bottom) = work_area_bottom_right();
         let title = wide("Ginkey AI Coach");
         let mut ex_style = WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_TOOLWINDOW;
         if cfg.click_through {
@@ -463,8 +471,8 @@ pub fn run_ai_coach_window() {
             cls.as_ptr(),
             title.as_ptr(),
             WS_POPUP,
-            sw - 258,
-            (sh - ANCHOR_BOTTOM_OFFSET) - init_h,
+            wa_right - OVERLAY_W - WORKAREA_RIGHT_MARGIN,
+            (wa_bottom - WORKAREA_BOTTOM_OFFSET) - init_h,
             OVERLAY_W,
             init_h,
             null_mut(),
