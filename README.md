@@ -59,10 +59,6 @@ Place `jp_dict.tsv` next to `ginkey.exe` (included in `Ginkey-v1.0.0-win-x64.zip
 powershell -ExecutionPolicy Bypass -File rust\scripts\build_jp_dict.ps1
 ```
 
-> **Notes:**
-> - Existing `~/.trikey_win11` config files are automatically migrated to `~/.ginkey` on first launch.
-> - The `python/` directory is kept as a legacy prototype; active development is in `rust/`.
-
 ## License
 
 [MIT](LICENSE)
