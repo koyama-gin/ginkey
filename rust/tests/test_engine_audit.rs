@@ -266,3 +266,13 @@ fn test_tab_passthrough_in_en_only_and_code_apps() {
     assert_eq!(eng.mode, InputMode::JpFlow);
     assert_eq!(eng.displayed_buffer, "日本語");
 }
+
+#[test]
+fn test_japanese_compound_phrase_conversion() {
+    let jp = ginkey::core::japanese::JapaneseConverter::new();
+    assert_eq!(jp.get_candidates("otsukaresamadesu")[0], "お疲れ様です");
+    assert_eq!(jp.get_candidates("otsukaresamadeshita")[0], "お疲れ様でした");
+    assert_eq!(jp.get_candidates("kakuninshimashita")[0], "確認しました");
+    assert_eq!(jp.get_candidates("shuuseionegaishimasu")[0], "修正お願いします");
+    assert_eq!(jp.get_candidates("yoroshikuonegaishimasu")[0], "よろしくお願いします");
+}

@@ -81,6 +81,16 @@ const BUILTIN_JP_DICT: &[(&str, &[&str])] = &[
     ("おねがい", &["お願い"]),
     ("おねがいします", &["お願いします"]),
     ("おつかれさま", &["お疲れ様", "お疲れ様です"]),
+    ("おつかれさまです", &["お疲れ様です", "お疲れ様"]),
+    ("おつかれさまでした", &["お疲れ様でした"]),
+    ("おはようございます", &["おはようございます"]),
+    ("ありがとうございます", &["ありがとうございます"]),
+    ("ありがとうございました", &["ありがとうございました"]),
+    ("よろしくおねがいします", &["よろしくお願いします"]),
+    ("よろしくおねがいいたします", &["よろしくお願いいたします"]),
+    ("りょうかいしました", &["了解しました"]),
+    ("しょうちしました", &["承知しました"]),
+    ("しょうちいたしました", &["承知いたしました"]),
     ("りょうかい", &["了解", "了解しました"]),
     ("しょうち", &["承知", "承知しました"]),
     ("わかりました", &["分かりました", "わかりました"]),
@@ -309,6 +319,46 @@ impl JapaneseConverter {
         cands
     }
 
+    pub fn segment_and_convert(&self, hira: &str) -> Option<String> {
+        let chars: Vec<char> = hira.chars().collect();
+        let n = chars.len();
+        if n == 0 {
+            return None;
+        }
+        let mut out = String::with_capacity(hira.len());
+        let mut i = 0usize;
+        let mut any_converted = false;
+
+        while i < n {
+            let max_len = (n - i).min(16);
+            let mut matched = false;
+            for len in (1..=max_len).rev() {
+                let sub: String = chars[i..i + len].iter().collect();
+                if let Some(entries) = self.dict.get(&sub) {
+                    if let Some(best) = entries.first() {
+                        if best != &sub {
+                            any_converted = true;
+                        }
+                        out.push_str(best);
+                        i += len;
+                        matched = true;
+                        break;
+                    }
+                }
+            }
+            if !matched {
+                out.push(chars[i]);
+                i += 1;
+            }
+        }
+
+        if any_converted && out != hira {
+            Some(out)
+        } else {
+            None
+        }
+    }
+
     pub fn get_candidates_from_hiragana(&self, hira: &str) -> Vec<String> {
         if hira.is_empty() {
             return Vec::new();
@@ -321,6 +371,8 @@ impl JapaneseConverter {
                     cands.push(e.clone());
                 }
             }
+        } else if let Some(segmented) = self.segment_and_convert(hira) {
+            cands.push(segmented);
         }
         for item in [hira.to_string(), kata] {
             if !item.is_empty() && !cands.contains(&item) {
