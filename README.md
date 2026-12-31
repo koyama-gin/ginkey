@@ -79,4 +79,5 @@ powershell -ExecutionPolicy Bypass -File rust\scripts\build_jp_dict.ps1
 
 ## License
 
-[MIT](LICENSE)
+- **Ginkey source code**: [MIT License](LICENSE)
+- **Bundled Japanese dictionary (`jp_dict.tsv`)**: Derived from Google's open-source [Mozc](https://github.com/google/mozc) (`src/data/dictionary_oss/dictionary00.txt`), which incorporates BSD-3-Clause (Google Inc.), NAIST / IPAdic, ICOT Free Software, and Okinawa Dictionary data. Full upstream copyright and license notices are included in [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt) and bundled inside every release ZIP.
