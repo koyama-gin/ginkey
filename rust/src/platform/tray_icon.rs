@@ -163,84 +163,115 @@ pub mod win {
             return;
         }
 
-        let m_vi = wide("Chế độ: VI/EN (Việt - Anh tự động)");
-        let m_jp = wide("Chế độ: 日本語 (Tiếng Nhật — Shift+Space)");
-        let m_en = wide("Chế độ: EN (Thuần Tiếng Anh)");
-        let m_mini = wide("Mini App: Từ vựng Tiếng Nhật");
-        let m_vocab_mgr = wide("Mini App: Quản lý từ vựng (Thêm / Sửa / Xoá)");
-        let m_mini_ct = wide("Overlay: Bấm xuyên (Click-Through)");
-        let m_mini_top = wide("Overlay: Luôn nổi trên cùng (Always on Top)");
-        let m_ai_on = wide("AI Coach: Gợi ý EN / JP");
-        let m_ai_models = wide("Chọn AI Model");
-        let m_ai_cfg = wide("Cài đặt AI API Key (mở ai_coach.json)");
-        let m_ai_save_jp = wide("Lưu gợi ý JP hiện tại vào Từ vựng");
-        let m_ai_history = wide("Xem lịch sử AI Coach (ai_history.json)");
-        let m_ai_usage = wide(&format!(
-            "Chi phí AI: {} ({} câu) — Bấm đặt lại",
-            format_vnd(ai_usage.total_milli_vnd),
-            ai_usage.total_requests
-        ));
-        let m_out_mode = wide("Ngôn ngữ AI Coach");
-        let m_opacity = wide("Độ mờ Overlay");
-        let m_snippets = wide("Chỉnh chữ tắt / Macro (snippets.json)");
-        let m_startup = wide("Khởi động cùng Windows");
-        let m_quit = wide("Thoát Ginkey");
-
+        // 1. Input modes (top-level for 1-click switch)
+        let m_vi = wide("VI / EN  (Việt - Anh)");
+        let m_jp = wide("日本語  (Shift+Space)");
+        let m_en = wide("EN  (Thuần Tiếng Anh)");
         AppendMenuW(hmenu, MF_STRING | if cur_mode == InputMode::AutoViEn { MF_CHECKED } else { 0 }, CMD_MODE_VI, m_vi.as_ptr());
         AppendMenuW(hmenu, MF_STRING | if cur_mode == InputMode::JpFlow { MF_CHECKED } else { 0 }, CMD_MODE_JP, m_jp.as_ptr());
         AppendMenuW(hmenu, MF_STRING | if cur_mode == InputMode::EnOnly { MF_CHECKED } else { 0 }, CMD_MODE_EN, m_en.as_ptr());
         AppendMenuW(hmenu, MF_SEPARATOR, 0, null_mut());
-        AppendMenuW(hmenu, MF_STRING | if mini_on { MF_CHECKED } else { 0 }, CMD_TOGGLE_MINIAPP, m_mini.as_ptr());
-        AppendMenuW(hmenu, MF_STRING, CMD_VOCAB_MANAGER, m_vocab_mgr.as_ptr());
-        AppendMenuW(hmenu, MF_SEPARATOR, 0, null_mut());
-        AppendMenuW(hmenu, MF_STRING | if ai_cfg.enabled { MF_CHECKED } else { 0 }, CMD_AI_TOGGLE, m_ai_on.as_ptr());
 
-        let hsub_out = CreatePopupMenu();
-        if !hsub_out.is_null() {
-            let l_both = wide("Cả EN + IPA + JP");
-            let l_en = wide("Chỉ EN + IPA");
-            let l_jp = wide("Chỉ JP");
-            AppendMenuW(hsub_out, MF_STRING | if ai_cfg.output_mode == "both" { MF_CHECKED } else { 0 }, CMD_OUT_BOTH, l_both.as_ptr());
-            AppendMenuW(hsub_out, MF_STRING | if ai_cfg.output_mode == "en" { MF_CHECKED } else { 0 }, CMD_OUT_EN, l_en.as_ptr());
-            AppendMenuW(hsub_out, MF_STRING | if ai_cfg.output_mode == "jp" { MF_CHECKED } else { 0 }, CMD_OUT_JP, l_jp.as_ptr());
-            AppendMenuW(hmenu, MF_POPUP, hsub_out as usize, m_out_mode.as_ptr());
-        }
+        // 2. AI Coach submenu
+        let hsub_ai = CreatePopupMenu();
+        if !hsub_ai.is_null() {
+            let l_ai_on = wide("Bật AI Coach (EN / JP)");
+            let l_out_mode = wide("Ngôn ngữ gợi ý");
+            let l_ai_models = wide("Chọn Model");
+            let l_ai_save_jp = wide("Lưu gợi ý JP vào Từ vựng");
+            let l_ai_history = wide("Lịch sử AI (ai_history.json)");
+            let l_ai_cfg = wide("Cài đặt API Key (ai_coach.json)");
+            let l_ai_usage = wide(&format!(
+                "Chi phí: {} ({} câu) — Đặt lại",
+                format_vnd(ai_usage.total_milli_vnd),
+                ai_usage.total_requests
+            ));
 
-        let hsub = CreatePopupMenu();
-        if !hsub.is_null() {
-            for (idx, preset) in MODEL_PRESETS.iter().enumerate() {
-                let lbl = wide(preset.label);
-                let checked = ai_cfg.provider == preset.provider && ai_cfg.model == preset.model;
-                AppendMenuW(
-                    hsub,
-                    MF_STRING | if checked { MF_CHECKED } else { 0 },
-                    CMD_AI_MODEL_BASE + idx,
-                    lbl.as_ptr(),
-                );
+            AppendMenuW(hsub_ai, MF_STRING | if ai_cfg.enabled { MF_CHECKED } else { 0 }, CMD_AI_TOGGLE, l_ai_on.as_ptr());
+            AppendMenuW(hsub_ai, MF_SEPARATOR, 0, null_mut());
+
+            let hsub_out = CreatePopupMenu();
+            if !hsub_out.is_null() {
+                let l_both = wide("Cả EN + IPA + JP");
+                let l_en = wide("Chỉ EN + IPA");
+                let l_jp = wide("Chỉ JP");
+                AppendMenuW(hsub_out, MF_STRING | if ai_cfg.output_mode == "both" { MF_CHECKED } else { 0 }, CMD_OUT_BOTH, l_both.as_ptr());
+                AppendMenuW(hsub_out, MF_STRING | if ai_cfg.output_mode == "en" { MF_CHECKED } else { 0 }, CMD_OUT_EN, l_en.as_ptr());
+                AppendMenuW(hsub_out, MF_STRING | if ai_cfg.output_mode == "jp" { MF_CHECKED } else { 0 }, CMD_OUT_JP, l_jp.as_ptr());
+                AppendMenuW(hsub_ai, MF_POPUP, hsub_out as usize, l_out_mode.as_ptr());
             }
-            AppendMenuW(hmenu, MF_POPUP, hsub as usize, m_ai_models.as_ptr());
+
+            let hsub_models = CreatePopupMenu();
+            if !hsub_models.is_null() {
+                for (idx, preset) in MODEL_PRESETS.iter().enumerate() {
+                    let lbl = wide(preset.label);
+                    let checked = ai_cfg.provider == preset.provider && ai_cfg.model == preset.model;
+                    AppendMenuW(
+                        hsub_models,
+                        MF_STRING | if checked { MF_CHECKED } else { 0 },
+                        CMD_AI_MODEL_BASE + idx,
+                        lbl.as_ptr(),
+                    );
+                }
+                AppendMenuW(hsub_ai, MF_POPUP, hsub_models as usize, l_ai_models.as_ptr());
+            }
+
+            AppendMenuW(hsub_ai, MF_SEPARATOR, 0, null_mut());
+            AppendMenuW(hsub_ai, MF_STRING, CMD_AI_SAVE_JP_VOCAB, l_ai_save_jp.as_ptr());
+            AppendMenuW(hsub_ai, MF_STRING, CMD_AI_OPEN_HISTORY, l_ai_history.as_ptr());
+            AppendMenuW(hsub_ai, MF_STRING, CMD_AI_OPEN_CONFIG, l_ai_cfg.as_ptr());
+            AppendMenuW(hsub_ai, MF_STRING, CMD_AI_RESET_USAGE, l_ai_usage.as_ptr());
+
+            let m_ai = wide(if ai_cfg.enabled { "AI Coach  (Bật)" } else { "AI Coach  (Tắt)" });
+            AppendMenuW(hmenu, MF_POPUP, hsub_ai as usize, m_ai.as_ptr());
         }
-        AppendMenuW(hmenu, MF_STRING, CMD_AI_SAVE_JP_VOCAB, m_ai_save_jp.as_ptr());
-        AppendMenuW(hmenu, MF_STRING, CMD_AI_OPEN_HISTORY, m_ai_history.as_ptr());
-        AppendMenuW(hmenu, MF_STRING, CMD_AI_OPEN_CONFIG, m_ai_cfg.as_ptr());
-        AppendMenuW(hmenu, MF_STRING, CMD_AI_RESET_USAGE, m_ai_usage.as_ptr());
-        AppendMenuW(hmenu, MF_SEPARATOR, 0, null_mut());
-        AppendMenuW(hmenu, MF_STRING | if ai_cfg.click_through { MF_CHECKED } else { 0 }, CMD_MINI_CLICK_THROUGH, m_mini_ct.as_ptr());
-        AppendMenuW(hmenu, MF_STRING | if ai_cfg.always_on_top { MF_CHECKED } else { 0 }, CMD_MINI_ALWAYS_ON_TOP, m_mini_top.as_ptr());
-        let hsub_op = CreatePopupMenu();
-        if !hsub_op.is_null() {
-            let l_lo = wide("Mờ nhiều (45%)");
-            let l_med = wide("Vừa (72%)");
-            let l_hi = wide("Rõ nét (92%)");
-            AppendMenuW(hsub_op, MF_STRING | if ai_cfg.opacity <= 130 { MF_CHECKED } else { 0 }, CMD_OPACITY_LOW, l_lo.as_ptr());
-            AppendMenuW(hsub_op, MF_STRING | if ai_cfg.opacity > 130 && ai_cfg.opacity <= 210 { MF_CHECKED } else { 0 }, CMD_OPACITY_MED, l_med.as_ptr());
-            AppendMenuW(hsub_op, MF_STRING | if ai_cfg.opacity > 210 { MF_CHECKED } else { 0 }, CMD_OPACITY_HIGH, l_hi.as_ptr());
-            AppendMenuW(hmenu, MF_POPUP, hsub_op as usize, m_opacity.as_ptr());
+
+        // 3. Japanese Vocab submenu
+        let hsub_vocab = CreatePopupMenu();
+        if !hsub_vocab.is_null() {
+            let l_mini = wide("Hiện thẻ Từ vựng");
+            let l_vocab_mgr = wide("Quản lý từ vựng (Thêm / Sửa / Xoá)");
+            AppendMenuW(hsub_vocab, MF_STRING | if mini_on { MF_CHECKED } else { 0 }, CMD_TOGGLE_MINIAPP, l_mini.as_ptr());
+            AppendMenuW(hsub_vocab, MF_STRING, CMD_VOCAB_MANAGER, l_vocab_mgr.as_ptr());
+            let m_vocab = wide(if mini_on { "Từ vựng JP  (Hiện)" } else { "Từ vựng JP  (Ẩn)" });
+            AppendMenuW(hmenu, MF_POPUP, hsub_vocab as usize, m_vocab.as_ptr());
         }
+
+        // 4. Overlay display submenu
+        let hsub_overlay = CreatePopupMenu();
+        if !hsub_overlay.is_null() {
+            let l_mini_ct = wide("Bấm xuyên (Click-Through)");
+            let l_mini_top = wide("Luôn nổi (Always on Top)");
+            let l_opacity = wide("Độ mờ");
+            AppendMenuW(hsub_overlay, MF_STRING | if ai_cfg.click_through { MF_CHECKED } else { 0 }, CMD_MINI_CLICK_THROUGH, l_mini_ct.as_ptr());
+            AppendMenuW(hsub_overlay, MF_STRING | if ai_cfg.always_on_top { MF_CHECKED } else { 0 }, CMD_MINI_ALWAYS_ON_TOP, l_mini_top.as_ptr());
+            let hsub_op = CreatePopupMenu();
+            if !hsub_op.is_null() {
+                let l_lo = wide("Mờ nhiều (45%)");
+                let l_med = wide("Vừa (72%)");
+                let l_hi = wide("Rõ nét (92%)");
+                AppendMenuW(hsub_op, MF_STRING | if ai_cfg.opacity <= 130 { MF_CHECKED } else { 0 }, CMD_OPACITY_LOW, l_lo.as_ptr());
+                AppendMenuW(hsub_op, MF_STRING | if ai_cfg.opacity > 130 && ai_cfg.opacity <= 210 { MF_CHECKED } else { 0 }, CMD_OPACITY_MED, l_med.as_ptr());
+                AppendMenuW(hsub_op, MF_STRING | if ai_cfg.opacity > 210 { MF_CHECKED } else { 0 }, CMD_OPACITY_HIGH, l_hi.as_ptr());
+                AppendMenuW(hsub_overlay, MF_POPUP, hsub_op as usize, l_opacity.as_ptr());
+            }
+            let m_overlay = wide("Overlay");
+            AppendMenuW(hmenu, MF_POPUP, hsub_overlay as usize, m_overlay.as_ptr());
+        }
+
+        // 5. Settings submenu
+        let hsub_settings = CreatePopupMenu();
+        if !hsub_settings.is_null() {
+            let l_snippets = wide("Chữ tắt / Macro (snippets.json)");
+            let l_startup = wide("Khởi động cùng Windows");
+            AppendMenuW(hsub_settings, MF_STRING, CMD_OPEN_SNIPPETS, l_snippets.as_ptr());
+            AppendMenuW(hsub_settings, MF_STRING | if is_startup_enabled() { MF_CHECKED } else { 0 }, CMD_TOGGLE_STARTUP, l_startup.as_ptr());
+            let m_settings = wide("Cài đặt");
+            AppendMenuW(hmenu, MF_POPUP, hsub_settings as usize, m_settings.as_ptr());
+        }
+
         AppendMenuW(hmenu, MF_SEPARATOR, 0, null_mut());
-        AppendMenuW(hmenu, MF_STRING, CMD_OPEN_SNIPPETS, m_snippets.as_ptr());
-        AppendMenuW(hmenu, MF_STRING | if is_startup_enabled() { MF_CHECKED } else { 0 }, CMD_TOGGLE_STARTUP, m_startup.as_ptr());
-        AppendMenuW(hmenu, MF_SEPARATOR, 0, null_mut());
+        let m_quit = wide("Thoát Ginkey");
         AppendMenuW(hmenu, MF_STRING, CMD_QUIT, m_quit.as_ptr());
 
         let mut pt = POINT { x: 0, y: 0 };
