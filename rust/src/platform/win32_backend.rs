@@ -121,12 +121,24 @@ pub mod win {
                             }
                             if !act.text.is_empty() {
                                 let has_cjk = act.text.chars().any(|c| (c as u32) >= 0x3000);
+                                let is_slow = is_notepad
+                                    || matches!(
+                                        app.to_ascii_lowercase().as_str(),
+                                        "windowsterminal.exe"
+                                            | "cmd.exe"
+                                            | "powershell.exe"
+                                            | "pwsh.exe"
+                                            | "winword.exe"
+                                            | "excel.exe"
+                                            | "teams.exe"
+                                            | "slack.exe"
+                                    );
                                 if is_notepad && has_cjk {
                                     if !paste_unicode_atomic(&act.text) {
-                                        send_unicode_paced(&act.text);
+                                        send_unicode_smart(&act.text, true);
                                     }
                                 } else {
-                                    send_unicode_paced(&act.text);
+                                    send_unicode_smart(&act.text, is_slow);
                                 }
                             }
                         }
@@ -178,27 +190,35 @@ pub mod win {
         }
     }
 
-    fn send_unicode_paced(text: &str) {
+    fn send_unicode_smart(text: &str, paced: bool) {
         unsafe {
             let utf16: Vec<u16> = text.encode_utf16().collect();
-            for unit in utf16 {
-                let inputs = [
-                    INPUT {
-                        r#type: INPUT_KEYBOARD,
-                        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: 0, wScan: unit, dwFlags: KEYEVENTF_UNICODE, time: 0, dwExtraInfo: 0 } },
-                    },
-                    INPUT {
-                        r#type: INPUT_KEYBOARD,
-                        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: 0, wScan: unit, dwFlags: KEYEVENTF_UNICODE | KEYEVENTF_KEYUP, time: 0, dwExtraInfo: 0 } },
-                    },
-                ];
-                SendInput(2, inputs.as_ptr(), std::mem::size_of::<INPUT>() as i32);
-                thread::sleep(Duration::from_millis(4));
+            if utf16.is_empty() {
+                return;
+            }
+            if paced && utf16.len() > 1 {
+                for (idx, &unit) in utf16.iter().enumerate() {
+                    let inputs = [
+                        INPUT {
+                            r#type: INPUT_KEYBOARD,
+                            Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: 0, wScan: unit, dwFlags: KEYEVENTF_UNICODE, time: 0, dwExtraInfo: 0 } },
+                        },
+                        INPUT {
+                            r#type: INPUT_KEYBOARD,
+                            Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: 0, wScan: unit, dwFlags: KEYEVENTF_UNICODE | KEYEVENTF_KEYUP, time: 0, dwExtraInfo: 0 } },
+                        },
+                    ];
+                    SendInput(2, inputs.as_ptr(), std::mem::size_of::<INPUT>() as i32);
+                    if idx + 1 < utf16.len() {
+                        thread::sleep(Duration::from_millis(4));
+                    }
+                }
+            } else {
+                send_unicode(text);
             }
         }
     }
 
-    #[allow(dead_code)]
     fn send_unicode(text: &str) {
         unsafe {
             let utf16: Vec<u16> = text.encode_utf16().collect();
@@ -218,6 +238,7 @@ pub mod win {
     }
 
     unsafe fn get_clipboard_utf16() -> Option<Vec<u16>> {
+        const MAX_CLIP_U16: usize = 65_536;
         if IsClipboardFormatAvailable(CF_UNICODETEXT) == 0 || OpenClipboard(null_mut()) == 0 {
             return None;
         }
@@ -227,11 +248,12 @@ pub mod win {
             let ptr = GlobalLock(h) as *const u16;
             if !ptr.is_null() {
                 let mut len = 0usize;
-                while *ptr.add(len) != 0 {
+                while len < MAX_CLIP_U16 && *ptr.add(len) != 0 {
                     len += 1;
                 }
-                let slice = std::slice::from_raw_parts(ptr, len + 1);
-                res = Some(slice.to_vec());
+                let mut buf = std::slice::from_raw_parts(ptr, len).to_vec();
+                buf.push(0);
+                res = Some(buf);
                 GlobalUnlock(h);
             }
         }

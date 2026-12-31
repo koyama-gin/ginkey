@@ -218,7 +218,7 @@ fn wide(s: &str) -> Vec<u16> {
 
 #[cfg(windows)]
 pub fn run_jp_vocab_window() {
-    use crate::core::ai_coach::AiCoachConfig;
+    use crate::core::ai_coach::{config_path, AiCoachConfig};
     use std::ptr::null_mut;
     use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, AtomicUsize, Ordering};
     use std::sync::{Mutex, OnceLock};
@@ -247,14 +247,15 @@ pub fn run_jp_vocab_window() {
     static LAST_OPACITY: AtomicU8 = AtomicU8::new(185);
     static LAST_INTERVAL_SEC: AtomicU64 = AtomicU64::new(60);
     static LAST_FILE_SIG: AtomicU64 = AtomicU64::new(0);
+    static CFG_SIG: AtomicU64 = AtomicU64::new(0);
     static ENTRIES: OnceLock<Mutex<Vec<VocabEntry>>> = OnceLock::new();
 
     fn now_seed() -> u64 {
         SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(1)
     }
 
-    fn file_sig() -> u64 {
-        let Ok(meta) = fs::metadata(vocab_path()) else { return 0 };
+    fn path_sig(path: &std::path::Path) -> u64 {
+        let Ok(meta) = fs::metadata(path) else { return 0 };
         let len = meta.len();
         let mtime = meta
             .modified()
@@ -263,6 +264,10 @@ pub fn run_jp_vocab_window() {
             .map(|d| d.as_secs())
             .unwrap_or(0);
         len ^ (mtime << 16)
+    }
+
+    fn file_sig() -> u64 {
+        path_sig(&vocab_path())
     }
 
     unsafe fn sync_click_through(hwnd: HWND, click_through: bool) {
@@ -288,16 +293,19 @@ pub fn run_jp_vocab_window() {
                     CARD_IDX.store(pick_next_entry_idx(prev, len, now_seed()), Ordering::Relaxed);
                     InvalidateRect(hwnd, null_mut(), 1);
                 } else if wp == TIMER_POLL {
-                    let cfg = AiCoachConfig::load_or_create();
-                    let prev_ct = CLICK_THROUGH.swap(cfg.click_through, Ordering::Relaxed);
-                    if prev_ct != cfg.click_through {
-                        sync_click_through(hwnd, cfg.click_through);
-                    }
-                    if LAST_OPACITY.swap(cfg.opacity, Ordering::Relaxed) != cfg.opacity {
-                        SetLayeredWindowAttributes(hwnd, 0, cfg.opacity, LWA_ALPHA);
-                    }
-                    if LAST_INTERVAL_SEC.swap(cfg.vocab_interval_sec, Ordering::Relaxed) != cfg.vocab_interval_sec {
-                        SetTimer(hwnd, TIMER_VOCAB, (cfg.vocab_interval_sec * 1000) as u32, None);
+                    let c_sig = path_sig(&config_path());
+                    if c_sig != CFG_SIG.swap(c_sig, Ordering::Relaxed) {
+                        let cfg = AiCoachConfig::load_or_create();
+                        let prev_ct = CLICK_THROUGH.swap(cfg.click_through, Ordering::Relaxed);
+                        if prev_ct != cfg.click_through {
+                            sync_click_through(hwnd, cfg.click_through);
+                        }
+                        if LAST_OPACITY.swap(cfg.opacity, Ordering::Relaxed) != cfg.opacity {
+                            SetLayeredWindowAttributes(hwnd, 0, cfg.opacity, LWA_ALPHA);
+                        }
+                        if LAST_INTERVAL_SEC.swap(cfg.vocab_interval_sec, Ordering::Relaxed) != cfg.vocab_interval_sec {
+                            SetTimer(hwnd, TIMER_VOCAB, (cfg.vocab_interval_sec * 1000) as u32, None);
+                        }
                     }
                     let sig = file_sig();
                     if sig != LAST_FILE_SIG.load(Ordering::Relaxed) {
@@ -373,6 +381,7 @@ pub fn run_jp_vocab_window() {
 
     unsafe {
         let cfg = AiCoachConfig::load_or_create();
+        CFG_SIG.store(path_sig(&config_path()), Ordering::Relaxed);
         CLICK_THROUGH.store(cfg.click_through, Ordering::Relaxed);
         let init_entries = load_vocab_or_init();
         let init_len = init_entries.len();
@@ -493,8 +502,18 @@ pub fn run_jp_vocab_manager_window() {
             if let Some(idx) = select_idx {
                 if idx < guard.len() {
                     SendMessageW(lb, LB_SETCURSEL, idx, 0);
+                    let e = &guard[idx];
+                    set_edit_text(hwnd, ID_WORD, &e.word);
+                    set_edit_text(hwnd, ID_READ, &e.reading);
+                    set_edit_text(hwnd, ID_MEAN, &e.meaning);
+                    set_edit_text(hwnd, ID_TAG, &e.tag);
+                    return;
                 }
             }
+            set_edit_text(hwnd, ID_WORD, "");
+            set_edit_text(hwnd, ID_READ, "");
+            set_edit_text(hwnd, ID_MEAN, "");
+            set_edit_text(hwnd, ID_TAG, "");
         }
     }
 
