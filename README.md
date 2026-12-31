@@ -51,8 +51,6 @@ cargo build --release
 
 Output binary: `rust/target/release/ginkey.exe` (or run `rust\build_release.bat`).
 
-> **Note:** Existing `~/.trikey_win11` config files are automatically migrated to `~/.ginkey` on first launch.
-
 ## License
 
 [MIT](LICENSE)
