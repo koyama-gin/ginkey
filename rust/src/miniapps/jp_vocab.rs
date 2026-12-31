@@ -185,15 +185,6 @@ pub fn vocab_delete(entries: &mut Vec<VocabEntry>, idx: usize) -> bool {
     true
 }
 
-pub fn pick_next_card(prev_idx: usize, seed: u64) -> (usize, VocabCard) {
-    let n = BUILTIN_JP_VOCAB.len();
-    let mut idx = (seed as usize) % n;
-    if n > 1 && idx == prev_idx {
-        idx = (idx + 1) % n;
-    }
-    (idx, BUILTIN_JP_VOCAB[idx])
-}
-
 pub fn pick_next_entry_idx(prev_idx: usize, len: usize, seed: u64) -> usize {
     if len == 0 {
         return 0;

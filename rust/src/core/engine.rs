@@ -11,7 +11,6 @@ use std::time::Instant;
 
 use super::config::TriKeyConfig;
 use super::japanese::{is_japanese_char, romaji_to_hiragana, JapaneseConverter};
-use super::kana_flick::cycle_kana_modifier;
 use super::vietnamese::{has_viet_diacritic, is_english_common, is_valid_vietnamese_syllable, telex_process};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -318,42 +317,6 @@ impl TriKeyEngine {
         self.last_committed_char = Some(ch);
         self.pending_double_space = false;
         OutputAction::emit(0, ch.to_string())
-    }
-
-    pub fn handle_kana_char(&mut self, kana: char) -> OutputAction {
-        self.just_inserted_double_space = None;
-        self.pending_double_space = false;
-        self.mode = InputMode::JpFlow;
-        if self.jp_selecting {
-            self.finalize_jp_selection();
-        }
-        self.raw_buffer.push(kana);
-        self.displayed_buffer.push(kana);
-        self.jp_candidates = self.jp.get_candidates_from_hiragana(&self.displayed_buffer);
-        self.selected_candidate_idx = 0;
-        self.last_committed_char = Some(kana);
-        OutputAction::emit(0, kana.to_string())
-    }
-
-    pub fn handle_kana_dakuten(&mut self) -> OutputAction {
-        if let Some(last) = self.displayed_buffer.chars().last() {
-            if let Some(cycled) = cycle_kana_modifier(last) {
-                let mut new_disp = self.displayed_buffer.clone();
-                new_disp.pop();
-                new_disp.push(cycled);
-                if self.raw_buffer.ends_with(last) {
-                    self.raw_buffer.pop();
-                    self.raw_buffer.push(cycled);
-                }
-                let act = Self::diff_replace(&self.displayed_buffer, &new_disp);
-                self.displayed_buffer = new_disp;
-                self.jp_candidates = self.jp.get_candidates_from_hiragana(&self.displayed_buffer);
-                self.selected_candidate_idx = 0;
-                self.last_committed_char = Some(cycled);
-                return act;
-            }
-        }
-        OutputAction::emit(0, "")
     }
 
     /// Tab converts & cycles Japanese candidates.

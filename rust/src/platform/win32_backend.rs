@@ -2,21 +2,6 @@
 
 use crate::core::engine::OutputAction;
 
-pub fn should_use_clipboard_paste(text: &str, active_app: &str) -> bool {
-    if text.is_empty() {
-        return false;
-    }
-    let has_cjk = text.chars().any(|c| (c as u32) >= 0x2E80);
-    let has_non_ascii = !text.is_ascii();
-    let app = active_app.to_lowercase();
-    let slow_app = matches!(
-        app.as_str(),
-        "notepad.exe" | "windowsterminal.exe" | "cmd.exe" | "powershell.exe"
-            | "pwsh.exe" | "winword.exe" | "excel.exe" | "teams.exe" | "slack.exe"
-    );
-    has_cjk || (has_non_ascii && (text.chars().count() > 1 || slow_app)) || (text.chars().count() > 1 && slow_app)
-}
-
 /// Map standard US QWERTY virtual-key code + Shift/CapsLock state to a printable ASCII character.
 pub fn vk_to_char(vk_code: u16, shift: bool, caps_lock: bool) -> Option<char> {
     if (0x41..=0x5A).contains(&vk_code) {

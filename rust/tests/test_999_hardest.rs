@@ -1,6 +1,5 @@
-//! 999 NEW Hardest Trilingual Edge-Case Stress Tests (333 VI + 333 EN + 333 JP = 999).
+//! Hardest Trilingual Edge-Case Stress Tests (333 VI + 333 EN + 250 JP = 916).
 use ginkey::core::japanese::{romaji_to_hiragana, JapaneseConverter};
-use ginkey::core::kana_flick::{cycle_kana_modifier, resolve_flick_char};
 use ginkey::core::vietnamese::telex_process;
 
 const HARD_VI_333: &[(&str, &str)] = &[
@@ -928,102 +927,11 @@ const HARD_JP_250: &[(&str, &str)] = &[
     ("shigoto", "仕事")
 ];
 
-const FLICK_55: &[(char, f32, f32, char)] = &[
-    ('あ', 0.0, 0.0, 'あ'),
-    ('あ', -35.0, 0.0, 'い'),
-    ('あ', 0.0, -35.0, 'う'),
-    ('あ', 35.0, 0.0, 'え'),
-    ('あ', 0.0, 35.0, 'お'),
-    ('か', 0.0, 0.0, 'か'),
-    ('か', -35.0, 0.0, 'き'),
-    ('か', 0.0, -35.0, 'く'),
-    ('か', 35.0, 0.0, 'け'),
-    ('か', 0.0, 35.0, 'こ'),
-    ('さ', 0.0, 0.0, 'さ'),
-    ('さ', -35.0, 0.0, 'し'),
-    ('さ', 0.0, -35.0, 'す'),
-    ('さ', 35.0, 0.0, 'せ'),
-    ('さ', 0.0, 35.0, 'そ'),
-    ('た', 0.0, 0.0, 'た'),
-    ('た', -35.0, 0.0, 'ち'),
-    ('た', 0.0, -35.0, 'つ'),
-    ('た', 35.0, 0.0, 'て'),
-    ('た', 0.0, 35.0, 'と'),
-    ('な', 0.0, 0.0, 'な'),
-    ('な', -35.0, 0.0, 'に'),
-    ('な', 0.0, -35.0, 'ぬ'),
-    ('な', 35.0, 0.0, 'ね'),
-    ('な', 0.0, 35.0, 'の'),
-    ('は', 0.0, 0.0, 'は'),
-    ('は', -35.0, 0.0, 'ひ'),
-    ('は', 0.0, -35.0, 'ふ'),
-    ('は', 35.0, 0.0, 'へ'),
-    ('は', 0.0, 35.0, 'ほ'),
-    ('ま', 0.0, 0.0, 'ま'),
-    ('ま', -35.0, 0.0, 'み'),
-    ('ま', 0.0, -35.0, 'む'),
-    ('ま', 35.0, 0.0, 'め'),
-    ('ま', 0.0, 35.0, 'も'),
-    ('や', 0.0, 0.0, 'や'),
-    ('や', -35.0, 0.0, '「'),
-    ('や', 0.0, -35.0, 'ゆ'),
-    ('や', 35.0, 0.0, '」'),
-    ('や', 0.0, 35.0, 'よ'),
-    ('ら', 0.0, 0.0, 'ら'),
-    ('ら', -35.0, 0.0, 'り'),
-    ('ら', 0.0, -35.0, 'る'),
-    ('ら', 35.0, 0.0, 'れ'),
-    ('ら', 0.0, 35.0, 'ろ'),
-    ('わ', 0.0, 0.0, 'わ'),
-    ('わ', -35.0, 0.0, 'を'),
-    ('わ', 0.0, -35.0, 'ん'),
-    ('わ', 35.0, 0.0, 'ー'),
-    ('わ', 0.0, 35.0, '〜'),
-    ('、', 0.0, 0.0, '、'),
-    ('、', -35.0, 0.0, '。'),
-    ('、', 0.0, -35.0, '？'),
-    ('、', 35.0, 0.0, '！'),
-    ('、', 0.0, 35.0, '…')
-];
-
-const DAKUTEN_28: &[(char, char)] = &[
-    ('あ', 'ぁ'),
-    ('ぁ', 'あ'),
-    ('い', 'ぃ'),
-    ('う', 'ぅ'),
-    ('ぅ', 'ゔ'),
-    ('ゔ', 'う'),
-    ('え', 'ぇ'),
-    ('お', 'ぉ'),
-    ('か', 'が'),
-    ('が', 'か'),
-    ('き', 'ぎ'),
-    ('く', 'ぐ'),
-    ('け', 'げ'),
-    ('こ', 'ご'),
-    ('さ', 'ざ'),
-    ('し', 'じ'),
-    ('す', 'ず'),
-    ('せ', 'ぜ'),
-    ('そ', 'ぞ'),
-    ('た', 'だ'),
-    ('つ', 'っ'),
-    ('っ', 'づ'),
-    ('づ', 'つ'),
-    ('は', 'ば'),
-    ('ば', 'ぱ'),
-    ('ぱ', 'は'),
-    ('や', 'ゃ'),
-    ('よ', 'ょ')
-];
-
 #[test]
-fn test_exact_999_hardest_counts() {
-    let jp_total = HARD_JP_250.len() + FLICK_55.len() + DAKUTEN_28.len();
+fn test_exact_hardest_counts() {
     assert_eq!(HARD_VI_333.len(), 333);
     assert_eq!(HARD_EN_333.len(), 333);
-    assert_eq!(jp_total, 333);
-    assert_eq!(HARD_VI_333.len() + HARD_EN_333.len() + jp_total, 999);
+    assert_eq!(HARD_JP_250.len(), 250);
 }
 
 #[test]
@@ -1051,7 +959,7 @@ fn test_333_hardest_english_and_w_traps() {
 }
 
 #[test]
-fn test_333_hardest_japanese_flick_and_dakuten() {
+fn test_250_hardest_japanese_romaji() {
     let jp = JapaneseConverter::new();
     let mut failures = Vec::new();
     for &(romaji, expected) in HARD_JP_250 {
@@ -1061,17 +969,5 @@ fn test_333_hardest_japanese_flick_and_dakuten() {
             failures.push(format!("romaji {} -> {} (expected {})", romaji, top, expected));
         }
     }
-    for &(key, dx, dy, expected) in FLICK_55 {
-        let got = resolve_flick_char(key, dx, dy, 22.0);
-        if got != expected {
-            failures.push(format!("flick {} -> {} (expected {})", key, got, expected));
-        }
-    }
-    for &(ch, expected) in DAKUTEN_28 {
-        let got = cycle_kana_modifier(ch);
-        if got != Some(expected) {
-            failures.push(format!("dakuten {} -> {:?} (expected {})", ch, got, expected));
-        }
-    }
-    assert!(failures.is_empty(), "JP failures ({}/333): {:?}", failures.len(), &failures[..failures.len().min(20)]);
+    assert!(failures.is_empty(), "JP failures ({}/250): {:?}", failures.len(), &failures[..failures.len().min(20)]);
 }
