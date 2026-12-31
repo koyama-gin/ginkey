@@ -220,7 +220,7 @@ fn wide(s: &str) -> Vec<u16> {
 pub fn run_jp_vocab_window() {
     use crate::core::ai_coach::AiCoachConfig;
     use std::ptr::null_mut;
-    use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, AtomicUsize, Ordering};
     use std::sync::{Mutex, OnceLock};
     use std::time::{SystemTime, UNIX_EPOCH};
     use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
@@ -244,6 +244,8 @@ pub fn run_jp_vocab_window() {
 
     static CARD_IDX: AtomicUsize = AtomicUsize::new(0);
     static CLICK_THROUGH: AtomicBool = AtomicBool::new(true);
+    static LAST_OPACITY: AtomicU8 = AtomicU8::new(185);
+    static LAST_INTERVAL_SEC: AtomicU64 = AtomicU64::new(60);
     static LAST_FILE_SIG: AtomicU64 = AtomicU64::new(0);
     static ENTRIES: OnceLock<Mutex<Vec<VocabEntry>>> = OnceLock::new();
 
@@ -290,6 +292,12 @@ pub fn run_jp_vocab_window() {
                     let prev_ct = CLICK_THROUGH.swap(cfg.click_through, Ordering::Relaxed);
                     if prev_ct != cfg.click_through {
                         sync_click_through(hwnd, cfg.click_through);
+                    }
+                    if LAST_OPACITY.swap(cfg.opacity, Ordering::Relaxed) != cfg.opacity {
+                        SetLayeredWindowAttributes(hwnd, 0, cfg.opacity, LWA_ALPHA);
+                    }
+                    if LAST_INTERVAL_SEC.swap(cfg.vocab_interval_sec, Ordering::Relaxed) != cfg.vocab_interval_sec {
+                        SetTimer(hwnd, TIMER_VOCAB, (cfg.vocab_interval_sec * 1000) as u32, None);
                     }
                     let sig = file_sig();
                     if sig != LAST_FILE_SIG.load(Ordering::Relaxed) {
@@ -403,9 +411,11 @@ pub fn run_jp_vocab_window() {
             hinst,
             null_mut(),
         );
-        SetLayeredWindowAttributes(hwnd, 0, 185, LWA_ALPHA);
+        LAST_OPACITY.store(cfg.opacity, Ordering::Relaxed);
+        LAST_INTERVAL_SEC.store(cfg.vocab_interval_sec, Ordering::Relaxed);
+        SetLayeredWindowAttributes(hwnd, 0, cfg.opacity, LWA_ALPHA);
         ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-        SetTimer(hwnd, TIMER_VOCAB, 60_000, None);
+        SetTimer(hwnd, TIMER_VOCAB, (cfg.vocab_interval_sec * 1000) as u32, None);
         SetTimer(hwnd, TIMER_POLL, 1_000, None);
         let mut msg: MSG = std::mem::zeroed();
         while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {

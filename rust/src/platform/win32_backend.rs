@@ -81,8 +81,9 @@ pub mod win {
         WM_RBUTTONDOWN, WM_SYSKEYDOWN,
     };
 
-    use crate::core::ai_coach::{is_sensitive_app, AiCoachWorker, SentenceTracker};
+    use crate::core::ai_coach::{is_sensitive_app, AiCoachConfig, AiCoachWorker, AiSuggestion, SentenceTracker};
     use crate::core::engine::TriKeyEngine;
+    use crate::core::snippets::{load_snippets_or_init, match_snippet_suffix, snippets_path};
 
     const CF_UNICODETEXT: u32 = 13;
     const LLMHF_INJECTED: u32 = 0x0000_0001;
@@ -315,6 +316,33 @@ pub mod win {
     static HOOK_STATE: OnceLock<HookState> = OnceLock::new();
     static LAST_FG_HWND: AtomicIsize = AtomicIsize::new(0);
     static LAST_FG_APP: OnceLock<Mutex<String>> = OnceLock::new();
+    static SNIPPETS_SIG: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    static SNIPPETS_CACHE: OnceLock<Mutex<Vec<(String, String)>>> = OnceLock::new();
+
+    fn get_cached_snippets() -> Vec<(String, String)> {
+        let sig = std::fs::metadata(snippets_path())
+            .ok()
+            .map(|m| {
+                let len = m.len();
+                let mt = m
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0);
+                len ^ (mt << 16)
+            })
+            .unwrap_or(0);
+        let cache = SNIPPETS_CACHE.get_or_init(|| Mutex::new(load_snippets_or_init()));
+        if sig != SNIPPETS_SIG.load(Ordering::Relaxed) {
+            SNIPPETS_SIG.store(sig, Ordering::Relaxed);
+            let fresh = load_snippets_or_init();
+            if let Ok(mut g) = cache.lock() {
+                *g = fresh;
+            }
+        }
+        cache.lock().map(|g| g.clone()).unwrap_or_default()
+    }
 
     fn get_foreground_app_name() -> Option<String> {
         unsafe {
@@ -397,6 +425,32 @@ pub mod win {
                         crate::platform::tray_icon::win::notify_mode_changed();
                         return 1;
                     }
+                    if ctrl && alt && !win && vk == b'E' as u16 {
+                        if let Some(sug) = AiSuggestion::load() {
+                            if !sug.en.is_empty() {
+                                let mut utf16: Vec<u16> = sug.en.encode_utf16().collect();
+                                utf16.push(0);
+                                let _ = set_clipboard_utf16(&utf16);
+                            }
+                        }
+                        return 1;
+                    }
+                    if ctrl && alt && !win && vk == b'J' as u16 {
+                        if let Some(sug) = AiSuggestion::load() {
+                            if !sug.jp.is_empty() {
+                                let mut utf16: Vec<u16> = sug.jp.encode_utf16().collect();
+                                utf16.push(0);
+                                let _ = set_clipboard_utf16(&utf16);
+                            }
+                        }
+                        return 1;
+                    }
+                    if ctrl && alt && !win && vk == b'A' as u16 {
+                        let mut cfg = AiCoachConfig::load_or_create();
+                        cfg.enabled = !cfg.enabled;
+                        let _ = cfg.save();
+                        return 1;
+                    }
 
                     if ctrl || alt || win {
                         if !is_modifier_vk(vk) {
@@ -423,6 +477,25 @@ pub mod win {
                             tr.on_reset();
                         }
                         return CallNextHookEx(null_mut(), code, wparam, lparam);
+                    }
+
+                    let mut snippet_action: Option<OutputAction> = None;
+                    if vk == VK_SPACE && !shift {
+                        if let Ok(mut tr) = st.tracker.lock() {
+                            let snippets = get_cached_snippets();
+                            if let Some((bs, expanded)) = match_snippet_suffix(tr.buffer(), &snippets) {
+                                tr.apply_action(bs, &expanded);
+                                snippet_action = Some(OutputAction::emit(bs, expanded));
+                            }
+                        }
+                    }
+                    if let Some(s_act) = snippet_action {
+                        if let Ok(mut eng) = st.engine.lock() {
+                            eng.reset_word();
+                        }
+                        let app = st.engine.lock().map(|e| e.active_app.clone()).unwrap_or_default();
+                        st.injector.send(s_act, &app);
+                        return 1;
                     }
 
                     let mut eng = st.engine.lock().unwrap();

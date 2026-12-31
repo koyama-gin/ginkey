@@ -5,6 +5,9 @@ use trikey_win11::core::ai_coach::{
     format_vnd, is_sensitive_app, parse_ai_suggestion, AiCoachConfig, AiSuggestion, AiUsageStats,
     SentenceTracker, MODEL_PRESETS,
 };
+use trikey_win11::core::snippets::{
+    default_snippets, match_snippet_suffix, snippets_from_json, snippets_to_json,
+};
 use trikey_win11::miniapps::jp_vocab::{
     vocab_add, vocab_delete, vocab_from_json, vocab_to_json, vocab_update, VocabEntry,
 };
@@ -30,6 +33,10 @@ fn test_ai_coach_config_json_roundtrip() {
         model: "gpt-5-nano".to_string(),
         base_url: "https://custom.example.com/v1/chat/completions".to_string(),
         click_through: false,
+        output_mode: "en".to_string(),
+        opacity: 115,
+        vocab_interval_sec: 90,
+        monthly_budget_vnd: 10000,
     };
     let json = cfg.to_json();
     let parsed = AiCoachConfig::from_json(&json);
@@ -234,6 +241,25 @@ fn test_vnd_usage_estimation_formatting_and_stats() {
     let parsed = AiUsageStats::from_json(&json);
     assert_eq!(parsed, stats);
     assert_eq!(parsed.total_requests, 1);
+}
+
+#[test]
+fn test_snippets_roundtrip_and_matching() {
+    let items = default_snippets();
+    let json = snippets_to_json(&items);
+    let parsed = snippets_from_json(&json);
+    assert_eq!(parsed, items);
+
+    assert_eq!(
+        match_snippet_suffix(";ty", &items),
+        Some((3, "Thank you very much!".to_string()))
+    );
+    assert_eq!(
+        match_snippet_suffix("hello ;ots", &items),
+        Some((4, "お疲れ様です。".to_string()))
+    );
+    // Must not match inside another word
+    assert_eq!(match_snippet_suffix("abc;ty", &items), None);
 }
 
 #[test]

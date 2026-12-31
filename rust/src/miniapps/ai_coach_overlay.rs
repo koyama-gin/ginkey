@@ -4,7 +4,7 @@
 pub fn run_ai_coach_window() {
     use crate::core::ai_coach::{format_vnd, AiCoachConfig, AiSuggestion, AiUsageStats};
     use std::ptr::null_mut;
-    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
     use std::sync::{Mutex, OnceLock};
     use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
     use windows_sys::Win32::Graphics::Gdi::{
@@ -17,7 +17,7 @@ pub fn run_ai_coach_window() {
         CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, GetSystemMetrics, GetWindowLongPtrW,
         LoadCursorW, PostQuitMessage, RegisterClassW, SetLayeredWindowAttributes, SetTimer, SetWindowLongPtrW,
         ShowWindow, TranslateMessage, GWL_EXSTYLE, IDC_ARROW, LWA_ALPHA, MA_NOACTIVATE, MSG, SM_CXSCREEN,
-        SM_CYSCREEN, SW_SHOWNOACTIVATE, WM_DESTROY, WM_MOUSEACTIVATE, WM_PAINT, WM_TIMER, WNDCLASSW,
+        SM_CYSCREEN, SW_HIDE, SW_SHOWNOACTIVATE, WM_DESTROY, WM_MOUSEACTIVATE, WM_PAINT, WM_TIMER, WNDCLASSW,
         WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
     };
 
@@ -41,6 +41,8 @@ pub fn run_ai_coach_window() {
 
     static LAST_UPDATED_AT: AtomicU64 = AtomicU64::new(0);
     static LAST_MILLI_VND: AtomicU64 = AtomicU64::new(u64::MAX);
+    static LAST_OPACITY: AtomicU8 = AtomicU8::new(185);
+    static LAST_ENABLED: AtomicBool = AtomicBool::new(true);
     static CLICK_THROUGH: AtomicBool = AtomicBool::new(true);
     static LAST_SUGGESTION: OnceLock<Mutex<Option<AiSuggestion>>> = OnceLock::new();
 
@@ -69,6 +71,12 @@ pub fn run_ai_coach_window() {
                     let prev_ct = CLICK_THROUGH.swap(cfg.click_through, Ordering::Relaxed);
                     if prev_ct != cfg.click_through {
                         sync_click_through(hwnd, cfg.click_through);
+                    }
+                    if LAST_OPACITY.swap(cfg.opacity, Ordering::Relaxed) != cfg.opacity {
+                        SetLayeredWindowAttributes(hwnd, 0, cfg.opacity, LWA_ALPHA);
+                    }
+                    if LAST_ENABLED.swap(cfg.enabled, Ordering::Relaxed) != cfg.enabled {
+                        ShowWindow(hwnd, if cfg.enabled { SW_SHOWNOACTIVATE } else { SW_HIDE });
                     }
                     let mut need_repaint = false;
                     let usage = AiUsageStats::load();
@@ -137,31 +145,41 @@ pub fn run_ai_coach_window() {
                 SelectObject(hdc, f_body as _);
                 match sug_opt {
                     Some(sug) if sug.status == "ready" => {
-                        SetTextColor(hdc, 0x00FFF6D6);
-                        let en_txt = wide(&format!("EN: {}", sug.en));
-                        let mut r_en = RECT { left: 8, top: 20, right: OVERLAY_W - 8, bottom: 52 };
-                        DrawTextW(hdc, en_txt.as_ptr(), -1, &mut r_en, DT_LEFT | DT_WORDBREAK);
+                        let mut cur_y = 20;
+                        if !sug.en.is_empty() {
+                            SetTextColor(hdc, 0x00FFF6D6);
+                            let en_txt = wide(&format!("EN: {}", sug.en));
+                            let mut r_en = RECT { left: 8, top: cur_y, right: OVERLAY_W - 8, bottom: cur_y + 32 };
+                            DrawTextW(hdc, en_txt.as_ptr(), -1, &mut r_en, DT_LEFT | DT_WORDBREAK);
+                            cur_y += 33;
+                        }
 
                         if !sug.ipa.is_empty() {
                             SelectObject(hdc, f_ipa as _);
                             SetTextColor(hdc, 0x00D6C6B8);
                             let ipa_txt = wide(&sug.ipa);
-                            let mut r_ipa = RECT { left: 8, top: 53, right: OVERLAY_W - 8, bottom: 77 };
+                            let mut r_ipa = RECT { left: 8, top: cur_y, right: OVERLAY_W - 8, bottom: cur_y + 24 };
                             DrawTextW(hdc, ipa_txt.as_ptr(), -1, &mut r_ipa, DT_LEFT | DT_WORDBREAK);
                             SelectObject(hdc, f_body as _);
+                            cur_y += 26;
                         }
 
-                        SetTextColor(hdc, 0x009CE8FF);
-                        let jp_txt = wide(&format!("JP: {}", sug.jp));
-                        let jp_top = if sug.ipa.is_empty() { 54 } else { 79 };
-                        let mut r_jp = RECT { left: 8, top: jp_top, right: OVERLAY_W - 8, bottom: 111 };
-                        DrawTextW(hdc, jp_txt.as_ptr(), -1, &mut r_jp, DT_LEFT | DT_WORDBREAK);
+                        if !sug.jp.is_empty() {
+                            SetTextColor(hdc, 0x009CE8FF);
+                            let jp_txt = wide(&format!("JP: {}", sug.jp));
+                            let mut r_jp = RECT { left: 8, top: cur_y, right: OVERLAY_W - 8, bottom: 111 };
+                            DrawTextW(hdc, jp_txt.as_ptr(), -1, &mut r_jp, DT_LEFT | DT_WORDBREAK);
+                        }
 
                         SelectObject(hdc, f_foot as _);
-                        SetTextColor(hdc, 0x00B8B0AE);
-                        let src_short: String = sug.source.chars().take(18).collect();
+                        let over_budget = cfg.monthly_budget_vnd > 0
+                            && usage.total_milli_vnd >= cfg.monthly_budget_vnd * 1000;
+                        SetTextColor(hdc, if over_budget { 0x0080A0FF } else { 0x00B8B0AE });
+                        let src_short: String = sug.source.chars().take(16).collect();
+                        let warn = if over_budget { "!" } else { "" };
                         let foot = wide(&format!(
-                            "Tổng: {} · \"{}\"",
+                            "Tổng{}: {} · \"{}\"",
+                            warn,
                             format_vnd(usage.total_milli_vnd),
                             src_short
                         ));
@@ -268,7 +286,8 @@ pub fn run_ai_coach_window() {
             hinst,
             null_mut(),
         );
-        SetLayeredWindowAttributes(hwnd, 0, 185, LWA_ALPHA);
+        LAST_OPACITY.store(cfg.opacity, Ordering::Relaxed);
+        SetLayeredWindowAttributes(hwnd, 0, cfg.opacity, LWA_ALPHA);
         ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         SetTimer(hwnd, TIMER_POLL, 400, None);
         let mut msg: MSG = std::mem::zeroed();

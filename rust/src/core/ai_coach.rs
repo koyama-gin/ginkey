@@ -74,6 +74,10 @@ pub struct AiCoachConfig {
     pub model: String,
     pub base_url: String,
     pub click_through: bool,
+    pub output_mode: String,
+    pub opacity: u8,
+    pub vocab_interval_sec: u64,
+    pub monthly_budget_vnd: u64,
 }
 
 impl Default for AiCoachConfig {
@@ -85,6 +89,10 @@ impl Default for AiCoachConfig {
             model: "gemini-3.5-flash-lite".to_string(),
             base_url: String::new(),
             click_through: true,
+            output_mode: "both".to_string(),
+            opacity: 185,
+            vocab_interval_sec: 60,
+            monthly_budget_vnd: 5000,
         }
     }
 }
@@ -104,6 +112,10 @@ pub fn config_path() -> PathBuf {
 
 pub fn suggestion_path() -> PathBuf {
     data_dir().join("ai_suggestion.json")
+}
+
+pub fn history_path() -> PathBuf {
+    data_dir().join("ai_history.json")
 }
 
 pub fn now_unix_ms() -> u64 {
@@ -311,13 +323,17 @@ pub fn extract_json_u64_field(json: &str, key: &str) -> Option<u64> {
 impl AiCoachConfig {
     pub fn to_json(&self) -> String {
         format!(
-            "{{\n  \"enabled\": {},\n  \"provider\": \"{}\",\n  \"api_key\": \"{}\",\n  \"model\": \"{}\",\n  \"base_url\": \"{}\",\n  \"click_through\": {}\n}}\n",
+            "{{\n  \"enabled\": {},\n  \"provider\": \"{}\",\n  \"api_key\": \"{}\",\n  \"model\": \"{}\",\n  \"base_url\": \"{}\",\n  \"click_through\": {},\n  \"output_mode\": \"{}\",\n  \"opacity\": {},\n  \"vocab_interval_sec\": {},\n  \"monthly_budget_vnd\": {}\n}}\n",
             self.enabled,
             json_escape(&self.provider),
             json_escape(&self.api_key),
             json_escape(&self.model),
             json_escape(&self.base_url),
             self.click_through,
+            json_escape(&self.output_mode),
+            self.opacity,
+            self.vocab_interval_sec,
+            self.monthly_budget_vnd,
         )
     }
 
@@ -344,6 +360,23 @@ impl AiCoachConfig {
         }
         if let Some(v) = extract_json_bool_field(s, "click_through") {
             cfg.click_through = v;
+        }
+        if let Some(v) = extract_json_string_field(s, "output_mode") {
+            let m = v.trim().to_ascii_lowercase();
+            if matches!(m.as_str(), "both" | "en" | "jp") {
+                cfg.output_mode = m;
+            }
+        }
+        if let Some(v) = extract_json_u64_field(s, "opacity") {
+            cfg.opacity = v.clamp(80, 255) as u8;
+        }
+        if let Some(v) = extract_json_u64_field(s, "vocab_interval_sec") {
+            if v >= 5 {
+                cfg.vocab_interval_sec = v;
+            }
+        }
+        if let Some(v) = extract_json_u64_field(s, "monthly_budget_vnd") {
+            cfg.monthly_budget_vnd = v;
         }
         cfg
     }
@@ -410,17 +443,38 @@ pub fn build_request_spec(cfg: &AiCoachConfig, sentence: &str) -> Result<HttpReq
         return Err("Chưa có API Key".to_string());
     }
 
-    let prompt = format!(
-        "You are a concise bilingual English and Japanese writing coach.\n\
-         For the user's input (which may be Vietnamese, English, Japanese, or mixed), \
-         provide the most natural, grammatically correct English, its IPA pronunciation, AND natural polite Japanese.\n\
-         Reply with EXACTLY 3 plain lines (no markdown, no bullets, no explanations):\n\
-         EN: <natural English>\n\
-         IPA: <IPA pronunciation of the English sentence>\n\
-         JP: <natural polite Japanese>\n\n\
-         Input: {}",
-        sentence
-    );
+    let prompt = match cfg.output_mode.trim().to_ascii_lowercase().as_str() {
+        "en" => format!(
+            "You are a concise English writing coach.\n\
+             For the user's input (Vietnamese, English, Japanese, or mixed), \
+             provide the most natural, grammatically correct English AND its IPA pronunciation.\n\
+             Reply with EXACTLY 2 plain lines (no markdown, no bullets, no explanations):\n\
+             EN: <natural English>\n\
+             IPA: <IPA pronunciation of the English sentence>\n\n\
+             Input: {}",
+            sentence
+        ),
+        "jp" => format!(
+            "You are a concise Japanese writing coach.\n\
+             For the user's input (Vietnamese, English, Japanese, or mixed), \
+             provide the most natural polite Japanese.\n\
+             Reply with EXACTLY 1 plain line (no markdown, no bullets, no explanations):\n\
+             JP: <natural polite Japanese>\n\n\
+             Input: {}",
+            sentence
+        ),
+        _ => format!(
+            "You are a concise bilingual English and Japanese writing coach.\n\
+             For the user's input (which may be Vietnamese, English, Japanese, or mixed), \
+             provide the most natural, grammatically correct English, its IPA pronunciation, AND natural polite Japanese.\n\
+             Reply with EXACTLY 3 plain lines (no markdown, no bullets, no explanations):\n\
+             EN: <natural English>\n\
+             IPA: <IPA pronunciation of the English sentence>\n\
+             JP: <natural polite Japanese>\n\n\
+             Input: {}",
+            sentence
+        ),
+    };
 
     let prov = cfg.provider.trim().to_ascii_lowercase();
     if prov == "gemini" {
@@ -618,6 +672,37 @@ impl AiSuggestion {
         let content = fs::read_to_string(suggestion_path()).ok()?;
         Some(Self::from_json(&content))
     }
+
+    pub fn append_history(&self) -> std::io::Result<()> {
+        let path = history_path();
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let mut lines: Vec<String> = fs::read_to_string(&path)
+            .map(|c| {
+                c.lines()
+                    .map(|l| l.trim().to_string())
+                    .filter(|l| !l.is_empty() && l != "[" && l != "]")
+                    .map(|l| l.trim_end_matches(',').to_string())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let compact = self.to_json().replace('\n', " ");
+        lines.push(compact);
+        if lines.len() > 50 {
+            let drain = lines.len() - 50;
+            lines.drain(0..drain);
+        }
+        let mut out = String::from("[\n");
+        for (i, line) in lines.iter().enumerate() {
+            let comma = if i + 1 < lines.len() { "," } else { "" };
+            out.push_str(&format!("  {}{}\n", line, comma));
+        }
+        out.push_str("]\n");
+        let tmp = path.with_extension("json.tmp");
+        fs::write(&tmp, out)?;
+        fs::rename(&tmp, &path)
+    }
 }
 
 #[derive(Debug, Default)]
@@ -664,6 +749,10 @@ impl SentenceTracker {
 
     pub fn on_reset(&mut self) {
         self.buf.clear();
+    }
+
+    pub fn buffer(&self) -> &str {
+        &self.buf
     }
 
     pub fn delete_last_word(&mut self) {
@@ -1062,6 +1151,9 @@ impl AiCoachWorker {
                 },
             };
             let _ = suggestion.save_atomic();
+            if suggestion.status == "ready" {
+                let _ = suggestion.append_history();
+            }
         });
         Self { slot }
     }

@@ -27,9 +27,14 @@ pub mod win {
         WM_RBUTTONUP, WM_USER, WNDCLASSW,
     };
 
-    use crate::core::ai_coach::{config_path, format_vnd, AiCoachConfig, AiUsageStats, MODEL_PRESETS};
+    use crate::core::ai_coach::{
+        config_path, format_vnd, history_path, AiCoachConfig, AiSuggestion, AiUsageStats, MODEL_PRESETS,
+    };
     use crate::core::engine::TriKeyEngine;
+    use crate::core::snippets::{load_snippets_or_init, snippets_path};
+    use crate::miniapps::jp_vocab::{load_vocab_or_init, save_vocab, vocab_add, VocabEntry};
     use crate::miniapps::MiniAppHost;
+    use crate::platform::startup::{is_startup_enabled, set_startup_enabled};
 
     const WM_TRAYICON: u32 = WM_USER + 20;
     const WM_UPDATE_BADGE: u32 = WM_USER + 21;
@@ -44,6 +49,16 @@ pub mod win {
     const CMD_MINI_CLICK_THROUGH: usize = 1008;
     const CMD_VOCAB_MANAGER: usize = 1009;
     const CMD_AI_RESET_USAGE: usize = 1010;
+    const CMD_AI_SAVE_JP_VOCAB: usize = 1011;
+    const CMD_AI_OPEN_HISTORY: usize = 1012;
+    const CMD_OPEN_SNIPPETS: usize = 1013;
+    const CMD_TOGGLE_STARTUP: usize = 1014;
+    const CMD_OUT_BOTH: usize = 1020;
+    const CMD_OUT_EN: usize = 1021;
+    const CMD_OUT_JP: usize = 1022;
+    const CMD_OPACITY_LOW: usize = 1030;
+    const CMD_OPACITY_MED: usize = 1031;
+    const CMD_OPACITY_HIGH: usize = 1032;
     const CMD_AI_MODEL_BASE: usize = 1100;
 
     struct TrayState {
@@ -155,11 +170,17 @@ pub mod win {
         let m_ai_on = wide("AI Coach: Gợi ý EN / JP");
         let m_ai_models = wide("Chọn AI Model");
         let m_ai_cfg = wide("Cài đặt AI API Key (mở ai_coach.json)");
+        let m_ai_save_jp = wide("Lưu gợi ý JP hiện tại vào Từ vựng");
+        let m_ai_history = wide("Xem lịch sử AI Coach (ai_history.json)");
         let m_ai_usage = wide(&format!(
             "Chi phí AI: {} ({} câu) — Bấm đặt lại",
             format_vnd(ai_usage.total_milli_vnd),
             ai_usage.total_requests
         ));
+        let m_out_mode = wide("Ngôn ngữ AI Coach");
+        let m_opacity = wide("Độ mờ Overlay");
+        let m_snippets = wide("Chỉnh chữ tắt / Macro (snippets.json)");
+        let m_startup = wide("Khởi động cùng Windows");
         let m_quit = wide("Thoát TriKey");
 
         AppendMenuW(hmenu, MF_STRING | if cur_mode == InputMode::AutoViEn { MF_CHECKED } else { 0 }, CMD_MODE_VI, m_vi.as_ptr());
@@ -170,6 +191,17 @@ pub mod win {
         AppendMenuW(hmenu, MF_STRING, CMD_VOCAB_MANAGER, m_vocab_mgr.as_ptr());
         AppendMenuW(hmenu, MF_SEPARATOR, 0, null_mut());
         AppendMenuW(hmenu, MF_STRING | if ai_cfg.enabled { MF_CHECKED } else { 0 }, CMD_AI_TOGGLE, m_ai_on.as_ptr());
+
+        let hsub_out = CreatePopupMenu();
+        if !hsub_out.is_null() {
+            let l_both = wide("Cả EN + IPA + JP");
+            let l_en = wide("Chỉ EN + IPA");
+            let l_jp = wide("Chỉ JP");
+            AppendMenuW(hsub_out, MF_STRING | if ai_cfg.output_mode == "both" { MF_CHECKED } else { 0 }, CMD_OUT_BOTH, l_both.as_ptr());
+            AppendMenuW(hsub_out, MF_STRING | if ai_cfg.output_mode == "en" { MF_CHECKED } else { 0 }, CMD_OUT_EN, l_en.as_ptr());
+            AppendMenuW(hsub_out, MF_STRING | if ai_cfg.output_mode == "jp" { MF_CHECKED } else { 0 }, CMD_OUT_JP, l_jp.as_ptr());
+            AppendMenuW(hmenu, MF_POPUP, hsub_out as usize, m_out_mode.as_ptr());
+        }
 
         let hsub = CreatePopupMenu();
         if !hsub.is_null() {
@@ -185,10 +217,25 @@ pub mod win {
             }
             AppendMenuW(hmenu, MF_POPUP, hsub as usize, m_ai_models.as_ptr());
         }
+        AppendMenuW(hmenu, MF_STRING, CMD_AI_SAVE_JP_VOCAB, m_ai_save_jp.as_ptr());
+        AppendMenuW(hmenu, MF_STRING, CMD_AI_OPEN_HISTORY, m_ai_history.as_ptr());
         AppendMenuW(hmenu, MF_STRING, CMD_AI_OPEN_CONFIG, m_ai_cfg.as_ptr());
         AppendMenuW(hmenu, MF_STRING, CMD_AI_RESET_USAGE, m_ai_usage.as_ptr());
         AppendMenuW(hmenu, MF_SEPARATOR, 0, null_mut());
         AppendMenuW(hmenu, MF_STRING | if ai_cfg.click_through { MF_CHECKED } else { 0 }, CMD_MINI_CLICK_THROUGH, m_mini_ct.as_ptr());
+        let hsub_op = CreatePopupMenu();
+        if !hsub_op.is_null() {
+            let l_lo = wide("Mờ nhiều (45%)");
+            let l_med = wide("Vừa (72%)");
+            let l_hi = wide("Rõ nét (92%)");
+            AppendMenuW(hsub_op, MF_STRING | if ai_cfg.opacity <= 130 { MF_CHECKED } else { 0 }, CMD_OPACITY_LOW, l_lo.as_ptr());
+            AppendMenuW(hsub_op, MF_STRING | if ai_cfg.opacity > 130 && ai_cfg.opacity <= 210 { MF_CHECKED } else { 0 }, CMD_OPACITY_MED, l_med.as_ptr());
+            AppendMenuW(hsub_op, MF_STRING | if ai_cfg.opacity > 210 { MF_CHECKED } else { 0 }, CMD_OPACITY_HIGH, l_hi.as_ptr());
+            AppendMenuW(hmenu, MF_POPUP, hsub_op as usize, m_opacity.as_ptr());
+        }
+        AppendMenuW(hmenu, MF_SEPARATOR, 0, null_mut());
+        AppendMenuW(hmenu, MF_STRING, CMD_OPEN_SNIPPETS, m_snippets.as_ptr());
+        AppendMenuW(hmenu, MF_STRING | if is_startup_enabled() { MF_CHECKED } else { 0 }, CMD_TOGGLE_STARTUP, m_startup.as_ptr());
         AppendMenuW(hmenu, MF_SEPARATOR, 0, null_mut());
         AppendMenuW(hmenu, MF_STRING, CMD_QUIT, m_quit.as_ptr());
 
@@ -275,6 +322,67 @@ pub mod win {
                             let _ = AiCoachConfig::load_or_create();
                             let p = config_path();
                             let _ = std::process::Command::new("notepad.exe").arg(p).spawn();
+                        }
+                        CMD_AI_SAVE_JP_VOCAB => {
+                            if let Some(sug) = AiSuggestion::load() {
+                                if !sug.jp.trim().is_empty() {
+                                    let mut entries = load_vocab_or_init();
+                                    let entry = VocabEntry {
+                                        word: sug.jp,
+                                        reading: String::new(),
+                                        meaning: if !sug.en.is_empty() { sug.en } else { sug.source },
+                                        tag: "AI".to_string(),
+                                    };
+                                    if vocab_add(&mut entries, entry) {
+                                        let _ = save_vocab(&entries);
+                                    }
+                                }
+                            }
+                        }
+                        CMD_AI_OPEN_HISTORY => {
+                            let p = history_path();
+                            if !p.exists() {
+                                let _ = std::fs::write(&p, "[]\n");
+                            }
+                            let _ = std::process::Command::new("notepad.exe").arg(p).spawn();
+                        }
+                        CMD_OPEN_SNIPPETS => {
+                            let _ = load_snippets_or_init();
+                            let _ = std::process::Command::new("notepad.exe").arg(snippets_path()).spawn();
+                        }
+                        CMD_TOGGLE_STARTUP => {
+                            let cur = is_startup_enabled();
+                            set_startup_enabled(!cur);
+                        }
+                        CMD_OUT_BOTH => {
+                            let mut cfg = AiCoachConfig::load_or_create();
+                            cfg.output_mode = "both".to_string();
+                            let _ = cfg.save();
+                        }
+                        CMD_OUT_EN => {
+                            let mut cfg = AiCoachConfig::load_or_create();
+                            cfg.output_mode = "en".to_string();
+                            let _ = cfg.save();
+                        }
+                        CMD_OUT_JP => {
+                            let mut cfg = AiCoachConfig::load_or_create();
+                            cfg.output_mode = "jp".to_string();
+                            let _ = cfg.save();
+                        }
+                        CMD_OPACITY_LOW => {
+                            let mut cfg = AiCoachConfig::load_or_create();
+                            cfg.opacity = 115;
+                            let _ = cfg.save();
+                        }
+                        CMD_OPACITY_MED => {
+                            let mut cfg = AiCoachConfig::load_or_create();
+                            cfg.opacity = 185;
+                            let _ = cfg.save();
+                        }
+                        CMD_OPACITY_HIGH => {
+                            let mut cfg = AiCoachConfig::load_or_create();
+                            cfg.opacity = 235;
+                            let _ = cfg.save();
                         }
                         CMD_AI_RESET_USAGE => {
                             let _ = AiUsageStats::default().save_atomic();
