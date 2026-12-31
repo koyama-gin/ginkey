@@ -1,4 +1,4 @@
-//! Independent AI Bilingual Writing Coach Overlay (Translucent Dim + Click-Through).
+//! Independent AI Bilingual Writing Coach Overlay (Translucent Dim + Click-Through + Auto-Expand Upward).
 
 #[cfg(windows)]
 pub fn run_ai_coach_window() {
@@ -8,26 +8,29 @@ pub fn run_ai_coach_window() {
     use std::fs;
     use std::path::Path;
     use std::ptr::null_mut;
-    use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, AtomicU8, Ordering};
     use std::sync::{Mutex, OnceLock};
     use std::time::UNIX_EPOCH;
     use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
     use windows_sys::Win32::Graphics::Gdi::{
         BeginPaint, CreateFontW, CreateSolidBrush, DeleteObject, DrawTextW, EndPaint, FillRect, FrameRect,
-        InvalidateRect, SelectObject, SetBkMode, SetTextColor, DT_LEFT, DT_SINGLELINE, DT_WORDBREAK, PAINTSTRUCT,
-        TRANSPARENT,
+        GetDC, InvalidateRect, ReleaseDC, SelectObject, SetBkMode, SetTextColor, DT_CALCRECT, DT_LEFT,
+        DT_SINGLELINE, DT_WORDBREAK, HDC, HFONT, PAINTSTRUCT, TRANSPARENT,
     };
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, GetSystemMetrics, GetWindowLongPtrW,
         LoadCursorW, PostQuitMessage, RegisterClassW, SetLayeredWindowAttributes, SetTimer, SetWindowLongPtrW,
-        ShowWindow, TranslateMessage, GWL_EXSTYLE, IDC_ARROW, LWA_ALPHA, MA_NOACTIVATE, MSG, SM_CXSCREEN,
-        SM_CYSCREEN, SW_HIDE, SW_SHOWNOACTIVATE, WM_DESTROY, WM_MOUSEACTIVATE, WM_PAINT, WM_TIMER, WNDCLASSW,
-        WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+        SetWindowPos, ShowWindow, TranslateMessage, GWL_EXSTYLE, IDC_ARROW, LWA_ALPHA, MA_NOACTIVATE, MSG,
+        SM_CXSCREEN, SM_CYSCREEN, SWP_NOACTIVATE, SWP_NOZORDER, SW_HIDE, SW_SHOWNOACTIVATE, WM_DESTROY,
+        WM_MOUSEACTIVATE, WM_PAINT, WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+        WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
     };
 
     const OVERLAY_W: i32 = 240;
-    const OVERLAY_H: i32 = 132;
+    const MIN_H: i32 = 112;
+    const MAX_H: i32 = 380;
+    const ANCHOR_BOTTOM_OFFSET: i32 = 144;
     const TIMER_POLL: usize = 1;
 
     fn short_model_label(model: &str) -> &str {
@@ -44,6 +47,7 @@ pub fn run_ai_coach_window() {
             })
     }
 
+    static CUR_H: AtomicI32 = AtomicI32::new(132);
     static LAST_UPDATED_AT: AtomicU64 = AtomicU64::new(0);
     static LAST_MILLI_VND: AtomicU64 = AtomicU64::new(u64::MAX);
     static LAST_OPACITY: AtomicU8 = AtomicU8::new(185);
@@ -55,6 +59,10 @@ pub fn run_ai_coach_window() {
     static CACHED_CFG: OnceLock<Mutex<AiCoachConfig>> = OnceLock::new();
     static CACHED_USAGE: OnceLock<Mutex<AiUsageStats>> = OnceLock::new();
     static LAST_SUGGESTION: OnceLock<Mutex<Option<AiSuggestion>>> = OnceLock::new();
+
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
 
     fn file_sig(path: &Path) -> u64 {
         let Ok(meta) = fs::metadata(path) else { return 0 };
@@ -68,8 +76,96 @@ pub fn run_ai_coach_window() {
         len ^ mtime
     }
 
-    fn wide(s: &str) -> Vec<u16> {
-        s.encode_utf16().chain(std::iter::once(0)).collect()
+    unsafe fn measure_text_h(hdc: HDC, font: HFONT, text: &str, width: i32) -> i32 {
+        if text.is_empty() {
+            return 0;
+        }
+        let old = SelectObject(hdc, font as _);
+        let w = wide(text);
+        let mut rc = RECT { left: 0, top: 0, right: width, bottom: 0 };
+        DrawTextW(hdc, w.as_ptr(), -1, &mut rc, DT_LEFT | DT_WORDBREAK | DT_CALCRECT);
+        SelectObject(hdc, old);
+        (rc.bottom - rc.top).max(14)
+    }
+
+    unsafe fn compute_layout_and_height(
+        hdc: HDC,
+        f_body: HFONT,
+        f_ipa: HFONT,
+        sug_opt: Option<&AiSuggestion>,
+    ) -> (i32, i32, i32, i32) {
+        let content_w = OVERLAY_W - 16;
+        match sug_opt {
+            Some(sug) if sug.status == "ready" => {
+                let h_en = if !sug.en.is_empty() {
+                    measure_text_h(hdc, f_body, &format!("EN: {}", sug.en), content_w)
+                } else {
+                    0
+                };
+                let h_ipa = if !sug.ipa.is_empty() {
+                    measure_text_h(hdc, f_ipa, &sug.ipa, content_w)
+                } else {
+                    0
+                };
+                let h_jp = if !sug.jp.is_empty() {
+                    measure_text_h(hdc, f_body, &format!("JP: {}", sug.jp), content_w)
+                } else {
+                    0
+                };
+                let mut body_h = 22; // top header
+                if h_en > 0 {
+                    body_h += h_en + 4;
+                }
+                if h_ipa > 0 {
+                    body_h += h_ipa + 4;
+                }
+                if h_jp > 0 {
+                    body_h += h_jp + 4;
+                }
+                let total = (body_h + 20).clamp(MIN_H, MAX_H);
+                (total, h_en, h_ipa, h_jp)
+            }
+            Some(sug) if sug.status == "error" => {
+                let h_err = measure_text_h(hdc, f_body, &format!("Lỗi: {}", sug.error), content_w);
+                let total = (24 + h_err + 22).clamp(MIN_H, MAX_H);
+                (total, h_err, 0, 0)
+            }
+            _ => (MIN_H, 0, 0, 0),
+        }
+    }
+
+    unsafe fn resize_overlay_upward(hwnd: HWND) {
+        let hdc = GetDC(hwnd);
+        if hdc.is_null() {
+            return;
+        }
+        let font_name = wide("Yu Gothic UI");
+        let f_body = CreateFontW(-12, 0, 0, 0, 600, 0, 0, 0, 0, 0, 0, 0, 0, font_name.as_ptr());
+        let f_ipa = CreateFontW(-10, 0, 0, 0, 400, 0, 0, 0, 0, 0, 0, 0, 0, font_name.as_ptr());
+        let sug_opt = LAST_SUGGESTION
+            .get_or_init(|| Mutex::new(AiSuggestion::load()))
+            .lock()
+            .ok()
+            .and_then(|g| g.clone());
+        let (new_h, _, _, _) = compute_layout_and_height(hdc, f_body, f_ipa, sug_opt.as_ref());
+        DeleteObject(f_body as _);
+        DeleteObject(f_ipa as _);
+        ReleaseDC(hwnd, hdc);
+
+        if CUR_H.swap(new_h, Ordering::Relaxed) != new_h {
+            let sw = GetSystemMetrics(SM_CXSCREEN);
+            let sh = GetSystemMetrics(SM_CYSCREEN);
+            let y = (sh - ANCHOR_BOTTOM_OFFSET) - new_h;
+            SetWindowPos(
+                hwnd,
+                null_mut(),
+                sw - 258,
+                y,
+                OVERLAY_W,
+                new_h,
+                SWP_NOACTIVATE | SWP_NOZORDER,
+            );
+        }
     }
 
     unsafe fn sync_click_through(hwnd: HWND, click_through: bool) {
@@ -146,6 +242,7 @@ pub fn run_ai_coach_window() {
                         }
                     }
                     if need_repaint {
+                        resize_overlay_upward(hwnd);
                         InvalidateRect(hwnd, null_mut(), 1);
                     }
                 }
@@ -154,7 +251,8 @@ pub fn run_ai_coach_window() {
             WM_PAINT => {
                 let mut ps: PAINTSTRUCT = std::mem::zeroed();
                 let hdc = BeginPaint(hwnd, &mut ps);
-                let rect = RECT { left: 0, top: 0, right: OVERLAY_W, bottom: OVERLAY_H };
+                let cur_h = CUR_H.load(Ordering::Relaxed);
+                let rect = RECT { left: 0, top: 0, right: OVERLAY_W, bottom: cur_h };
                 let bg = CreateSolidBrush(0x00241D1D);
                 FillRect(hdc, &rect, bg);
                 DeleteObject(bg as _);
@@ -201,32 +299,52 @@ pub fn run_ai_coach_window() {
                 let mut r_head = RECT { left: 8, top: 4, right: OVERLAY_W - 8, bottom: 18 };
                 DrawTextW(hdc, header.as_ptr(), -1, &mut r_head, DT_LEFT | DT_SINGLELINE);
 
+                let foot_top = cur_h - 18;
+                let foot_bot = cur_h - 4;
+                let body_max_y = foot_top - 2;
+                let (_, h_en, h_ipa, h_jp) = compute_layout_and_height(hdc, f_body, f_ipa, sug_opt.as_ref());
+
                 SelectObject(hdc, f_body as _);
                 match sug_opt {
                     Some(sug) if sug.status == "ready" => {
                         let mut cur_y = 20;
-                        if !sug.en.is_empty() {
+                        if !sug.en.is_empty() && h_en > 0 {
                             SetTextColor(hdc, 0x00FFF6D6);
                             let en_txt = wide(&format!("EN: {}", sug.en));
-                            let mut r_en = RECT { left: 8, top: cur_y, right: OVERLAY_W - 8, bottom: cur_y + 32 };
+                            let mut r_en = RECT {
+                                left: 8,
+                                top: cur_y,
+                                right: OVERLAY_W - 8,
+                                bottom: (cur_y + h_en).min(body_max_y),
+                            };
                             DrawTextW(hdc, en_txt.as_ptr(), -1, &mut r_en, DT_LEFT | DT_WORDBREAK);
-                            cur_y += 33;
+                            cur_y += h_en + 4;
                         }
 
-                        if !sug.ipa.is_empty() {
+                        if !sug.ipa.is_empty() && h_ipa > 0 && cur_y < body_max_y {
                             SelectObject(hdc, f_ipa as _);
                             SetTextColor(hdc, 0x00D6C6B8);
                             let ipa_txt = wide(&sug.ipa);
-                            let mut r_ipa = RECT { left: 8, top: cur_y, right: OVERLAY_W - 8, bottom: cur_y + 24 };
+                            let mut r_ipa = RECT {
+                                left: 8,
+                                top: cur_y,
+                                right: OVERLAY_W - 8,
+                                bottom: (cur_y + h_ipa).min(body_max_y),
+                            };
                             DrawTextW(hdc, ipa_txt.as_ptr(), -1, &mut r_ipa, DT_LEFT | DT_WORDBREAK);
                             SelectObject(hdc, f_body as _);
-                            cur_y += 26;
+                            cur_y += h_ipa + 4;
                         }
 
-                        if !sug.jp.is_empty() {
+                        if !sug.jp.is_empty() && h_jp > 0 && cur_y < body_max_y {
                             SetTextColor(hdc, 0x009CE8FF);
                             let jp_txt = wide(&format!("JP: {}", sug.jp));
-                            let mut r_jp = RECT { left: 8, top: cur_y, right: OVERLAY_W - 8, bottom: 111 };
+                            let mut r_jp = RECT {
+                                left: 8,
+                                top: cur_y,
+                                right: OVERLAY_W - 8,
+                                bottom: body_max_y,
+                            };
                             DrawTextW(hdc, jp_txt.as_ptr(), -1, &mut r_jp, DT_LEFT | DT_WORDBREAK);
                         }
 
@@ -242,45 +360,45 @@ pub fn run_ai_coach_window() {
                             format_vnd(usage.total_milli_vnd),
                             src_short
                         ));
-                        let mut r_foot = RECT { left: 8, top: 114, right: OVERLAY_W - 8, bottom: 128 };
+                        let mut r_foot = RECT { left: 8, top: foot_top, right: OVERLAY_W - 8, bottom: foot_bot };
                         DrawTextW(hdc, foot.as_ptr(), -1, &mut r_foot, DT_LEFT | DT_SINGLELINE);
                     }
                     Some(sug) if sug.status == "loading" => {
                         SetTextColor(hdc, 0x00E0E0E0);
                         let msg_txt = wide("Đang gợi ý EN / IPA / JP...");
-                        let mut r_msg = RECT { left: 8, top: 24, right: OVERLAY_W - 8, bottom: 56 };
+                        let mut r_msg = RECT { left: 8, top: 24, right: OVERLAY_W - 8, bottom: body_max_y };
                         DrawTextW(hdc, msg_txt.as_ptr(), -1, &mut r_msg, DT_LEFT | DT_WORDBREAK);
                         if usage.total_milli_vnd > 0 {
                             SelectObject(hdc, f_foot as _);
                             SetTextColor(hdc, 0x00B8B0AE);
                             let foot = wide(&format!("Tổng: {}", format_vnd(usage.total_milli_vnd)));
-                            let mut r_foot = RECT { left: 8, top: 114, right: OVERLAY_W - 8, bottom: 128 };
+                            let mut r_foot = RECT { left: 8, top: foot_top, right: OVERLAY_W - 8, bottom: foot_bot };
                             DrawTextW(hdc, foot.as_ptr(), -1, &mut r_foot, DT_LEFT | DT_SINGLELINE);
                         }
                     }
                     Some(sug) if sug.status == "error" => {
                         SetTextColor(hdc, 0x008080FF);
                         let msg_txt = wide(&format!("Lỗi: {}", sug.error));
-                        let mut r_msg = RECT { left: 8, top: 24, right: OVERLAY_W - 8, bottom: 110 };
+                        let mut r_msg = RECT { left: 8, top: 24, right: OVERLAY_W - 8, bottom: body_max_y };
                         DrawTextW(hdc, msg_txt.as_ptr(), -1, &mut r_msg, DT_LEFT | DT_WORDBREAK);
                         if usage.total_milli_vnd > 0 {
                             SelectObject(hdc, f_foot as _);
                             SetTextColor(hdc, 0x00B8B0AE);
                             let foot = wide(&format!("Tổng: {}", format_vnd(usage.total_milli_vnd)));
-                            let mut r_foot = RECT { left: 8, top: 114, right: OVERLAY_W - 8, bottom: 128 };
+                            let mut r_foot = RECT { left: 8, top: foot_top, right: OVERLAY_W - 8, bottom: foot_bot };
                             DrawTextW(hdc, foot.as_ptr(), -1, &mut r_foot, DT_LEFT | DT_SINGLELINE);
                         }
                     }
                     _ => {
                         SetTextColor(hdc, 0x00D8D4D4);
                         let msg_txt = wide("Chuột phải Tray → Cài đặt AI (API Key) rồi gõ câu.");
-                        let mut r_msg = RECT { left: 8, top: 24, right: OVERLAY_W - 8, bottom: 110 };
+                        let mut r_msg = RECT { left: 8, top: 24, right: OVERLAY_W - 8, bottom: body_max_y };
                         DrawTextW(hdc, msg_txt.as_ptr(), -1, &mut r_msg, DT_LEFT | DT_WORDBREAK);
                         if usage.total_milli_vnd > 0 {
                             SelectObject(hdc, f_foot as _);
                             SetTextColor(hdc, 0x00B8B0AE);
                             let foot = wide(&format!("Tổng: {}", format_vnd(usage.total_milli_vnd)));
-                            let mut r_foot = RECT { left: 8, top: 114, right: OVERLAY_W - 8, bottom: 128 };
+                            let mut r_foot = RECT { left: 8, top: foot_top, right: OVERLAY_W - 8, bottom: foot_bot };
                             DrawTextW(hdc, foot.as_ptr(), -1, &mut r_foot, DT_LEFT | DT_SINGLELINE);
                         }
                     }
@@ -338,20 +456,23 @@ pub fn run_ai_coach_window() {
         if cfg.click_through {
             ex_style |= WS_EX_TRANSPARENT;
         }
+        let init_h = MIN_H;
+        CUR_H.store(init_h, Ordering::Relaxed);
         let hwnd = CreateWindowExW(
             ex_style,
             cls.as_ptr(),
             title.as_ptr(),
             WS_POPUP,
             sw - 258,
-            sh - 276,
+            (sh - ANCHOR_BOTTOM_OFFSET) - init_h,
             OVERLAY_W,
-            OVERLAY_H,
+            init_h,
             null_mut(),
             null_mut(),
             hinst,
             null_mut(),
         );
+        resize_overlay_upward(hwnd);
         LAST_OPACITY.store(cfg.opacity, Ordering::Relaxed);
         SetLayeredWindowAttributes(hwnd, 0, cfg.opacity, LWA_ALPHA);
         ShowWindow(hwnd, SW_SHOWNOACTIVATE);
