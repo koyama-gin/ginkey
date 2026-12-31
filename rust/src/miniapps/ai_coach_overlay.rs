@@ -440,7 +440,7 @@ pub fn run_ai_coach_window() {
         }
 
         let hinst = GetModuleHandleW(null_mut());
-        let cls = wide("TriKeyAiCoachOverlayClass");
+        let cls = wide("GinkeyAiCoachOverlayClass");
         let wc = WNDCLASSW {
             lpfnWndProc: Some(wndproc),
             hInstance: hinst,
@@ -451,7 +451,7 @@ pub fn run_ai_coach_window() {
         RegisterClassW(&wc);
         let sw = GetSystemMetrics(SM_CXSCREEN);
         let sh = GetSystemMetrics(SM_CYSCREEN);
-        let title = wide("TriKey AI Coach");
+        let title = wide("Ginkey AI Coach");
         let mut ex_style = WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_TOOLWINDOW;
         if cfg.click_through {
             ex_style |= WS_EX_TRANSPARENT;

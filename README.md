@@ -1,5 +1,58 @@
-# TriKey Win11 Bundle (Python + Rust — Đồng bộ song song)
+# Ginkey (Windows 11)
 
-Gói duy nhất chứa đồng thời cả 2 phiên bản mới nhất:
-- `python/`: Chạy ngay bằng `run.bat` (35/35 bộ test / 1.998 từ 3 ngôn ngữ).
-- `rust/`: Biên dịch native siêu nhẹ bằng `build_release.bat` và kiểm thử 999 case bằng `run_tests.bat`.
+**Ginkey** is a lightweight, native-Rust Windows 11 trilingual smart IME (**Vietnamese Telex / English / Japanese**), paired with an **AI Bilingual Writing Coach** overlay and a **Japanese Vocabulary** mini-app.
+
+---
+
+## Highlights
+
+- **Vietnamese-first Telex + Smart English**:
+  - Natural Telex (`as` → `á`, `car` → `cả`, `gì` / `gìn`, sticky-Shift `VIệt`) with double-tap or `Esc` escape (`ass` → `as`, `carr` → `car`, `itss` → `its`).
+  - Automatic English/code preservation (`the`, `for`, `are`, `myVar`, `snake_case`, URLs, `git`).
+- **Seamless Japanese Flow (`JP_FLOW`)**:
+  - `Shift+Space` or `Tab` converts Romaji → Hiragana / Katakana / Kanji; `1–6` selects candidates; `Tab` / `Space` commits safely without accidental `Enter` sends (`350ms` Enter Guard).
+  - `Tab` automatically passes through in `EN` mode and code/terminal apps (`code.exe`, `windowsterminal.exe`, `cmd.exe`, `powershell.exe`, etc.).
+- **AI Bilingual Writing Coach (`~/.ginkey/ai_coach.json`)**:
+  - Translucent, click-through overlay that auto-expands upward to fit `EN`, `IPA` pronunciation, and `JP` suggestions.
+  - Supports **Gemini** (default `gemini-3.5-flash-lite`, thinking disabled for speed/cost), **OpenAI**, **Groq**, **OpenRouter**, or any OpenAI-compatible `base_url`.
+  - Tracks per-sentence and total estimated cost in VNĐ, saves last 50 suggestions to `ai_history.json`, and automatically skips password managers (`1password.exe`, `bitwarden.exe`, `keepassxc.exe`, etc.).
+- **Japanese Vocab Mini-App (`~/.ginkey/jp_vocab.json`)**:
+  - Compact bottom-right translucent click-through card with native **Add / Edit / Delete** Vocab Manager.
+- **Text Snippets / Macros (`~/.ginkey/snippets.json`)**:
+  - Type `;ty`, `;ots`, `;yor`, `;ack`, `;ok` + `Space` to expand immediately.
+- **Windows Integration**:
+  - Live colored System Tray badge (`VI` / `あ` / `EN`), single-instance lock, and **Run at Windows Startup** toggle.
+
+---
+
+## Keyboard Shortcuts
+
+| Shortcut | Action |
+|---|---|
+| `Shift + Space` | Toggle `VI/EN` ↔ `日本語` |
+| `Ctrl + Alt + M` | Toggle `VI/EN` ↔ `日本語` |
+| `Tab` | Convert & cycle Japanese candidates (passes through in `EN` / Terminal / IDE) |
+| `Esc` | Revert active word to raw ASCII (or return from `日本語` to `VI/EN`) |
+| `Ctrl + Alt + E` | Copy latest AI Coach **English** suggestion |
+| `Ctrl + Alt + J` | Copy latest AI Coach **Japanese** suggestion |
+| `Ctrl + Alt + A` | Toggle AI Coach on / off |
+
+---
+
+## Build from Source
+
+Requires Rust toolchain (`x86_64-pc-windows-gnu` with `windres` or MSVC Build Tools with `rc.exe`).
+
+```powershell
+cd rust
+cargo test
+cargo build --release
+```
+
+Output binary: `rust/target/release/ginkey.exe` (or run `rust\build_release.bat`).
+
+> **Note:** Existing `~/.trikey_win11` config files are automatically migrated to `~/.ginkey` on first launch.
+
+## License
+
+[MIT](LICENSE)

@@ -1,8 +1,9 @@
 [package]
-name = "trikey-win11"
-version = "2.1.0"
+name = "ginkey"
+version = "1.0.0"
 edition = "2021"
-description = "Minimalist high-performance Windows 11 Trilingual (JP/EN/VI) Smart IME, Tray Icon & Isolated Mini-Apps in Rust"
+license = "MIT"
+description = "Ginkey - Lightweight Windows 11 Trilingual (VI/EN/JP) Smart IME, AI Writing Coach & JP Vocab Overlay"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = [

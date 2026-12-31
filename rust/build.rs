@@ -7,30 +7,30 @@ fn main() {
         return;
     }
 
-    println!("cargo:rerun-if-changed=assets/trikey.rc");
-    println!("cargo:rerun-if-changed=assets/trikey.ico");
+    println!("cargo:rerun-if-changed=assets/ginkey.rc");
+    println!("cargo:rerun-if-changed=assets/ginkey.ico");
 
     let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR not set"));
     let target_env = env::var("CARGO_CFG_TARGET_ENV").unwrap_or_default();
 
     if target_env == "gnu" {
-        let out_obj = out_dir.join("trikey_res.o");
+        let out_obj = out_dir.join("ginkey_res.o");
         let status = Command::new("windres")
-            .args(["-I", "assets", "assets/trikey.rc", "-O", "coff", "-o"])
+            .args(["-I", "assets", "assets/ginkey.rc", "-O", "coff", "-o"])
             .arg(&out_obj)
             .status()
             .expect("failed to execute windres");
-        assert!(status.success(), "windres failed compiling assets/trikey.rc");
-        println!("cargo:rustc-link-arg-bin=trikey-win11={}", out_obj.display());
+        assert!(status.success(), "windres failed compiling assets/ginkey.rc");
+        println!("cargo:rustc-link-arg-bin=ginkey={}", out_obj.display());
     } else {
-        let out_res = out_dir.join("trikey_res.res");
+        let out_res = out_dir.join("ginkey_res.res");
         let status = Command::new("rc.exe")
             .args(["/nologo", "/i", "assets", "/fo"])
             .arg(&out_res)
-            .arg("assets/trikey.rc")
+            .arg("assets/ginkey.rc")
             .status()
             .expect("failed to execute rc.exe");
-        assert!(status.success(), "rc.exe failed compiling assets/trikey.rc");
-        println!("cargo:rustc-link-arg-bin=trikey-win11={}", out_res.display());
+        assert!(status.success(), "rc.exe failed compiling assets/ginkey.rc");
+        println!("cargo:rustc-link-arg-bin=ginkey={}", out_res.display());
     }
 }

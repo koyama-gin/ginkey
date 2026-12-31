@@ -1,24 +1,24 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 use std::sync::{Arc, Mutex};
-use trikey_win11::core::config::TriKeyConfig;
-use trikey_win11::core::engine::TriKeyEngine;
-use trikey_win11::miniapps::MiniAppHost;
+use ginkey::core::config::TriKeyConfig;
+use ginkey::core::engine::TriKeyEngine;
+use ginkey::miniapps::MiniAppHost;
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.len() >= 3 && args[1] == "--miniapp" {
         #[cfg(windows)]
         match args[2].as_str() {
-            "jp_vocab" => trikey_win11::miniapps::jp_vocab::run_jp_vocab_window(),
-            "jp_vocab_manager" => trikey_win11::miniapps::jp_vocab::run_jp_vocab_manager_window(),
-            "ai_coach" => trikey_win11::miniapps::ai_coach_overlay::run_ai_coach_window(),
+            "jp_vocab" => ginkey::miniapps::jp_vocab::run_jp_vocab_window(),
+            "jp_vocab_manager" => ginkey::miniapps::jp_vocab::run_jp_vocab_manager_window(),
+            "ai_coach" => ginkey::miniapps::ai_coach_overlay::run_ai_coach_window(),
             _ => {}
         }
         return;
     }
 
-    let ai_cfg = trikey_win11::core::ai_coach::AiCoachConfig::load_or_create();
+    let ai_cfg = ginkey::core::ai_coach::AiCoachConfig::load_or_create();
     let engine = Arc::new(Mutex::new(TriKeyEngine::new(TriKeyConfig::default())));
     let miniapps = Arc::new(Mutex::new(MiniAppHost::new()));
 
@@ -36,7 +36,7 @@ fn main() {
             ) -> *mut c_void;
         }
 
-        let mutex_name: Vec<u16> = "Local\\TriKeyWin11SingleInstance"
+        let mutex_name: Vec<u16> = "Local\\GinkeySingleInstance"
             .encode_utf16()
             .chain(std::iter::once(0))
             .collect();
@@ -46,8 +46,8 @@ fn main() {
             return;
         }
 
-        use trikey_win11::platform::tray_icon::win::start_tray_thread;
-        use trikey_win11::platform::win32_backend::win::{run_global_hook, Win32Injector};
+        use ginkey::platform::tray_icon::win::start_tray_thread;
+        use ginkey::platform::win32_backend::win::{run_global_hook, Win32Injector};
         {
             let mut host = miniapps.lock().unwrap();
             host.start("jp_vocab");
@@ -67,6 +67,6 @@ fn main() {
     #[cfg(not(windows))]
     {
         let _ = (ai_cfg, engine, miniapps);
-        println!("TriKey Win11 (Rust) core ready. Build on Windows 11 with build_release.bat.");
+        println!("Ginkey (Rust) core ready. Build on Windows 11 with build_release.bat.");
     }
 }

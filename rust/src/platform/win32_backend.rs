@@ -524,7 +524,7 @@ pub mod win {
                     let mut eng = st.engine.lock().unwrap();
                     let prev_app = eng.active_app.clone();
                     if let Some(app_name) = get_foreground_app_name() {
-                        if app_name != "trikey-win11.exe" {
+                        if app_name != "ginkey.exe" {
                             eng.set_active_app(&app_name);
                         }
                     }

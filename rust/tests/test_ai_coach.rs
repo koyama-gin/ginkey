@@ -1,15 +1,15 @@
 //! Unit tests for the AI Bilingual Writing Coach module.
 
-use trikey_win11::core::ai_coach::{
+use ginkey::core::ai_coach::{
     build_request_spec, estimate_cost_milli_vnd, extract_response_text, extract_token_usage,
     format_vnd, is_sensitive_app, parse_ai_suggestion, parse_history_json, AiCoachConfig,
     AiSuggestion, AiUsageStats, SentenceTracker, MODEL_PRESETS,
 };
-use trikey_win11::core::snippets::{
+use ginkey::core::snippets::{
     default_snippets, match_snippet_suffix, match_snippet_with_telex, snippets_from_json,
     snippets_to_json,
 };
-use trikey_win11::miniapps::jp_vocab::{
+use ginkey::miniapps::jp_vocab::{
     vocab_add, vocab_delete, vocab_from_json, vocab_to_json, vocab_update, VocabEntry,
 };
 

@@ -394,7 +394,7 @@ pub fn run_jp_vocab_window() {
         CARD_IDX.store(pick_next_entry_idx(0, init_len, now_seed()), Ordering::Relaxed);
 
         let hinst = GetModuleHandleW(null_mut());
-        let cls = wide("TriKeyMiniVocabClass");
+        let cls = wide("GinkeyMiniVocabClass");
         let wc = WNDCLASSW {
             lpfnWndProc: Some(wndproc),
             hInstance: hinst,
@@ -405,7 +405,7 @@ pub fn run_jp_vocab_window() {
         RegisterClassW(&wc);
         let sw = GetSystemMetrics(SM_CXSCREEN);
         let sh = GetSystemMetrics(SM_CYSCREEN);
-        let title = wide("TriKey MiniApp JP Vocab");
+        let title = wide("Ginkey MiniApp JP Vocab");
         let mut ex_style = WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_TOOLWINDOW;
         if cfg.click_through {
             ex_style |= WS_EX_TRANSPARENT;
@@ -707,7 +707,7 @@ pub fn run_jp_vocab_manager_window() {
     unsafe {
         let _ = MGR_ENTRIES.set(Mutex::new(load_vocab_or_init()));
         let hinst = GetModuleHandleW(null_mut());
-        let cls = wide("TriKeyVocabManagerClass");
+        let cls = wide("GinkeyVocabManagerClass");
         let wc = WNDCLASSW {
             lpfnWndProc: Some(mgr_wndproc),
             hInstance: hinst,
@@ -722,7 +722,7 @@ pub fn run_jp_vocab_manager_window() {
         let sh = GetSystemMetrics(SM_CYSCREEN);
         let w = 460;
         let h = 395;
-        let title = wide("TriKey — Quản lý Từ vựng Tiếng Nhật");
+        let title = wide("Ginkey — Quản lý Từ vựng Tiếng Nhật");
         let hwnd = CreateWindowExW(
             0,
             cls.as_ptr(),

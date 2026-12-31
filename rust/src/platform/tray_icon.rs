@@ -77,9 +77,9 @@ pub mod win {
 
     fn mode_badge(mode: InputMode) -> (&'static str, u32, &'static str) {
         match mode {
-            InputMode::AutoViEn => ("VI", 0x00EB6325, "TriKey [VI/EN] — Shift+Space: VI↔JP | Esc: VI/EN"),
-            InputMode::JpFlow => ("あ", 0x002626DC, "TriKey [日本語] — Shift+Space / Esc: về VI/EN"),
-            InputMode::EnOnly => ("EN", 0x00699605, "TriKey [EN] — Right-Click: Menu"),
+            InputMode::AutoViEn => ("VI", 0x00EB6325, "Ginkey [VI/EN] — Shift+Space: VI↔JP | Esc: VI/EN"),
+            InputMode::JpFlow => ("あ", 0x002626DC, "Ginkey [日本語] — Shift+Space / Esc: về VI/EN"),
+            InputMode::EnOnly => ("EN", 0x00699605, "Ginkey [EN] — Right-Click: Menu"),
         }
     }
 
@@ -182,7 +182,7 @@ pub mod win {
         let m_opacity = wide("Độ mờ Overlay");
         let m_snippets = wide("Chỉnh chữ tắt / Macro (snippets.json)");
         let m_startup = wide("Khởi động cùng Windows");
-        let m_quit = wide("Thoát TriKey");
+        let m_quit = wide("Thoát Ginkey");
 
         AppendMenuW(hmenu, MF_STRING | if cur_mode == InputMode::AutoViEn { MF_CHECKED } else { 0 }, CMD_MODE_VI, m_vi.as_ptr());
         AppendMenuW(hmenu, MF_STRING | if cur_mode == InputMode::JpFlow { MF_CHECKED } else { 0 }, CMD_MODE_JP, m_jp.as_ptr());
@@ -466,7 +466,7 @@ pub mod win {
         });
         thread::spawn(move || unsafe {
             let hinst = GetModuleHandleW(null_mut());
-            let cls = wide("TriKeyRustTrayClass");
+            let cls = wide("GinkeyRustTrayClass");
             let wc = WNDCLASSW {
                 lpfnWndProc: Some(tray_wndproc),
                 hInstance: hinst,
@@ -474,7 +474,7 @@ pub mod win {
                 ..std::mem::zeroed()
             };
             RegisterClassW(&wc);
-            let title = wide("TriKeyTray");
+            let title = wide("GinkeyTray");
             let hwnd = CreateWindowExW(0, cls.as_ptr(), title.as_ptr(), 0, 0, 0, 0, 0, null_mut(), null_mut(), hinst, null_mut());
             if let Some(st) = TRAY_STATE.get() {
                 *st.hwnd.lock().unwrap() = hwnd as isize;

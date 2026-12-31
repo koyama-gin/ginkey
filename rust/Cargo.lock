@@ -3,8 +3,8 @@
 version = 4
 
 [[package]]
-name = "trikey-win11"
-version = "2.1.0"
+name = "ginkey"
+version = "1.0.0"
 dependencies = [
  "windows-sys",
 ]

@@ -1,7 +1,7 @@
 //! 999 NEW Hardest Trilingual Edge-Case Stress Tests (333 VI + 333 EN + 333 JP = 999).
-use trikey_win11::core::japanese::{romaji_to_hiragana, JapaneseConverter};
-use trikey_win11::core::kana_flick::{cycle_kana_modifier, resolve_flick_char};
-use trikey_win11::core::vietnamese::telex_process;
+use ginkey::core::japanese::{romaji_to_hiragana, JapaneseConverter};
+use ginkey::core::kana_flick::{cycle_kana_modifier, resolve_flick_char};
+use ginkey::core::vietnamese::telex_process;
 
 const HARD_VI_333: &[(&str, &str)] = &[
     ("nuaxw", "nữa"),

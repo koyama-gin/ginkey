@@ -1,10 +1,10 @@
 //! Comprehensive audit tests for Option A (VI-first + double-tap EN escape) and engine edge cases.
 
-use trikey_win11::core::config::TriKeyConfig;
-use trikey_win11::core::engine::{InputMode, OutputAction, TriKeyEngine};
-use trikey_win11::core::japanese::romaji_to_hiragana;
-use trikey_win11::core::vietnamese::{telex_process, ENGLISH_COMMON_WORDS};
-use trikey_win11::platform::win32_backend::vk_to_char;
+use ginkey::core::config::TriKeyConfig;
+use ginkey::core::engine::{InputMode, OutputAction, TriKeyEngine};
+use ginkey::core::japanese::romaji_to_hiragana;
+use ginkey::core::vietnamese::{telex_process, ENGLISH_COMMON_WORDS};
+use ginkey::platform::win32_backend::vk_to_char;
 
 struct SimEditor {
     engine: TriKeyEngine,

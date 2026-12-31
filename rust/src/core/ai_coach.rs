@@ -100,7 +100,26 @@ impl Default for AiCoachConfig {
 pub fn data_dir() -> PathBuf {
     if let Ok(home) = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")) {
         if !home.trim().is_empty() {
-            return PathBuf::from(home).join(".trikey_win11");
+            let new_dir = PathBuf::from(&home).join(".ginkey");
+            let legacy_dir = PathBuf::from(&home).join(".trikey_win11");
+            if !new_dir.exists() && legacy_dir.exists() {
+                if fs::create_dir_all(&new_dir).is_ok() {
+                    for fname in [
+                        "ai_coach.json",
+                        "jp_vocab.json",
+                        "snippets.json",
+                        "ai_usage.json",
+                        "ai_history.json",
+                    ] {
+                        let src = legacy_dir.join(fname);
+                        let dst = new_dir.join(fname);
+                        if src.exists() && !dst.exists() {
+                            let _ = fs::copy(&src, &dst);
+                        }
+                    }
+                }
+            }
+            return new_dir;
         }
     }
     PathBuf::from(".")
@@ -860,7 +879,7 @@ fn winhttp_post_json(spec: &HttpRequestSpec) -> Result<String, String> {
     unsafe {
         const WINHTTP_ACCESS_AUTO_PROXY: u32 = 4;
         const MAX_RESP_BYTES: usize = 256 * 1024;
-        let agent = wide("TriKeyWin11/2.1");
+        let agent = wide("Ginkey/1.0");
         let mut h_session = WinHttpOpen(
             agent.as_ptr(),
             WINHTTP_ACCESS_AUTO_PROXY,

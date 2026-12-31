@@ -1,6 +1,6 @@
 @echo off
 setlocal
-title TriKey Win11 Rust Tests (999 Hardest Edge Cases)
+title Ginkey Rust Tests
 
 where link.exe >nul 2>&1
 if %errorlevel%==0 (
@@ -12,6 +12,6 @@ if %errorlevel%==0 (
     cargo +stable-x86_64-pc-windows-gnu test -- --nocapture
     goto :done
 )
-echo [LOI] Chua co linker link.exe hoac Rust GNU toolchain. Hay xem huong dan trong build_release.bat.
+echo [ERROR] Missing link.exe or Rust GNU toolchain.
 :done
 pause

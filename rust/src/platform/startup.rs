@@ -3,7 +3,9 @@
 #[cfg(windows)]
 const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
 #[cfg(windows)]
-const VALUE_NAME: &str = "TriKeyWin11";
+const VALUE_NAME: &str = "Ginkey";
+#[cfg(windows)]
+const LEGACY_VALUE_NAME: &str = "TriKeyWin11";
 
 #[cfg(windows)]
 pub fn is_startup_enabled() -> bool {
@@ -25,6 +27,10 @@ pub fn set_startup_enabled(enable: bool) -> bool {
         let Ok(exe) = std::env::current_exe() else {
             return false;
         };
+        let _ = Command::new("reg")
+            .args(["delete", RUN_KEY, "/v", LEGACY_VALUE_NAME, "/f"])
+            .creation_flags(0x08000000)
+            .status();
         let exe_val = format!("\"{}\"", exe.display());
         Command::new("reg")
             .args([
@@ -43,6 +49,10 @@ pub fn set_startup_enabled(enable: bool) -> bool {
             .map(|s| s.success())
             .unwrap_or(false)
     } else {
+        let _ = Command::new("reg")
+            .args(["delete", RUN_KEY, "/v", LEGACY_VALUE_NAME, "/f"])
+            .creation_flags(0x08000000)
+            .status();
         Command::new("reg")
             .args(["delete", RUN_KEY, "/v", VALUE_NAME, "/f"])
             .creation_flags(0x08000000)
