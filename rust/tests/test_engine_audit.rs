@@ -2,6 +2,7 @@
 
 use trikey_win11::core::config::TriKeyConfig;
 use trikey_win11::core::engine::{InputMode, OutputAction, TriKeyEngine};
+use trikey_win11::core::japanese::romaji_to_hiragana;
 use trikey_win11::core::vietnamese::{telex_process, ENGLISH_COMMON_WORDS};
 use trikey_win11::platform::win32_backend::vk_to_char;
 
@@ -224,4 +225,13 @@ fn test_english_double_letter_words_intact() {
 fn test_english_common_words_strictly_sorted() {
     let is_sorted = ENGLISH_COMMON_WORDS.windows(2).all(|w| w[0] < w[1]);
     assert!(is_sorted, "ENGLISH_COMMON_WORDS must be strictly sorted for binary_search");
+}
+
+#[test]
+fn test_romaji_to_hiragana_utf8_safe() {
+    // Mixed Japanese Kana + Romaji must never panic on byte-boundary slicing
+    assert_eq!(romaji_to_hiragana("あka", true), "あか");
+    assert_eq!(romaji_to_hiragana("にほんgo", true), "にほんご");
+    assert_eq!(romaji_to_hiragana("việt", true), "ゔぃệt");
+    assert_eq!(romaji_to_hiragana("vệt", true), "vệt");
 }

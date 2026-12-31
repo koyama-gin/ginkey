@@ -2,10 +2,15 @@
 
 #[cfg(windows)]
 pub fn run_ai_coach_window() {
-    use crate::core::ai_coach::{format_vnd, AiCoachConfig, AiSuggestion, AiUsageStats};
+    use crate::core::ai_coach::{
+        config_path, format_vnd, suggestion_path, usage_path, AiCoachConfig, AiSuggestion, AiUsageStats,
+    };
+    use std::fs;
+    use std::path::Path;
     use std::ptr::null_mut;
     use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
     use std::sync::{Mutex, OnceLock};
+    use std::time::UNIX_EPOCH;
     use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
     use windows_sys::Win32::Graphics::Gdi::{
         BeginPaint, CreateFontW, CreateSolidBrush, DeleteObject, DrawTextW, EndPaint, FillRect, FrameRect,
@@ -44,7 +49,24 @@ pub fn run_ai_coach_window() {
     static LAST_OPACITY: AtomicU8 = AtomicU8::new(185);
     static LAST_ENABLED: AtomicBool = AtomicBool::new(true);
     static CLICK_THROUGH: AtomicBool = AtomicBool::new(true);
+    static CFG_SIG: AtomicU64 = AtomicU64::new(0);
+    static USAGE_SIG: AtomicU64 = AtomicU64::new(0);
+    static SUG_SIG: AtomicU64 = AtomicU64::new(0);
+    static CACHED_CFG: OnceLock<Mutex<AiCoachConfig>> = OnceLock::new();
+    static CACHED_USAGE: OnceLock<Mutex<AiUsageStats>> = OnceLock::new();
     static LAST_SUGGESTION: OnceLock<Mutex<Option<AiSuggestion>>> = OnceLock::new();
+
+    fn file_sig(path: &Path) -> u64 {
+        let Ok(meta) = fs::metadata(path) else { return 0 };
+        let len = meta.len();
+        let mtime = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        len ^ (mtime << 16)
+    }
 
     fn wide(s: &str) -> Vec<u16> {
         s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -67,7 +89,21 @@ pub fn run_ai_coach_window() {
             WM_MOUSEACTIVATE => return MA_NOACTIVATE as LRESULT,
             WM_TIMER => {
                 if wp == TIMER_POLL {
-                    let cfg = AiCoachConfig::load_or_create();
+                    let mut need_repaint = false;
+
+                    let c_sig = file_sig(&config_path());
+                    let cfg_store = CACHED_CFG.get_or_init(|| Mutex::new(AiCoachConfig::load_or_create()));
+                    let cfg = if c_sig != CFG_SIG.swap(c_sig, Ordering::Relaxed) {
+                        let fresh = AiCoachConfig::load_or_create();
+                        if let Ok(mut g) = cfg_store.lock() {
+                            *g = fresh.clone();
+                        }
+                        need_repaint = true;
+                        fresh
+                    } else {
+                        cfg_store.lock().map(|g| g.clone()).unwrap_or_default()
+                    };
+
                     let prev_ct = CLICK_THROUGH.swap(cfg.click_through, Ordering::Relaxed);
                     if prev_ct != cfg.click_through {
                         sync_click_through(hwnd, cfg.click_through);
@@ -78,20 +114,31 @@ pub fn run_ai_coach_window() {
                     if LAST_ENABLED.swap(cfg.enabled, Ordering::Relaxed) != cfg.enabled {
                         ShowWindow(hwnd, if cfg.enabled { SW_SHOWNOACTIVATE } else { SW_HIDE });
                     }
-                    let mut need_repaint = false;
-                    let usage = AiUsageStats::load();
-                    if LAST_MILLI_VND.swap(usage.total_milli_vnd, Ordering::Relaxed) != usage.total_milli_vnd {
-                        need_repaint = true;
-                    }
-                    if let Some(sug) = AiSuggestion::load() {
-                        let prev_ts = LAST_UPDATED_AT.load(Ordering::Relaxed);
-                        if sug.updated_at != prev_ts {
-                            LAST_UPDATED_AT.store(sug.updated_at, Ordering::Relaxed);
-                            let store = LAST_SUGGESTION.get_or_init(|| Mutex::new(None));
-                            if let Ok(mut guard) = store.lock() {
-                                *guard = Some(sug);
-                            }
+
+                    let u_sig = file_sig(&usage_path());
+                    let usage_store = CACHED_USAGE.get_or_init(|| Mutex::new(AiUsageStats::load()));
+                    if u_sig != USAGE_SIG.swap(u_sig, Ordering::Relaxed) {
+                        let fresh = AiUsageStats::load();
+                        if LAST_MILLI_VND.swap(fresh.total_milli_vnd, Ordering::Relaxed) != fresh.total_milli_vnd {
                             need_repaint = true;
+                        }
+                        if let Ok(mut g) = usage_store.lock() {
+                            *g = fresh;
+                        }
+                    }
+
+                    let s_sig = file_sig(&suggestion_path());
+                    if s_sig != SUG_SIG.swap(s_sig, Ordering::Relaxed) {
+                        if let Some(sug) = AiSuggestion::load() {
+                            let prev_ts = LAST_UPDATED_AT.load(Ordering::Relaxed);
+                            if sug.updated_at != prev_ts {
+                                LAST_UPDATED_AT.store(sug.updated_at, Ordering::Relaxed);
+                                let store = LAST_SUGGESTION.get_or_init(|| Mutex::new(None));
+                                if let Ok(mut guard) = store.lock() {
+                                    *guard = Some(sug);
+                                }
+                                need_repaint = true;
+                            }
                         }
                     }
                     if need_repaint {
@@ -118,7 +165,11 @@ pub fn run_ai_coach_window() {
                 let f_ipa = CreateFontW(-10, 0, 0, 0, 400, 0, 0, 0, 0, 0, 0, 0, 0, font_name.as_ptr());
                 let f_foot = CreateFontW(-10, 0, 0, 0, 400, 0, 0, 0, 0, 0, 0, 0, 0, font_name.as_ptr());
 
-                let cfg = AiCoachConfig::load_or_create();
+                let cfg = CACHED_CFG
+                    .get_or_init(|| Mutex::new(AiCoachConfig::load_or_create()))
+                    .lock()
+                    .map(|g| g.clone())
+                    .unwrap_or_default();
                 let sug_opt = LAST_SUGGESTION
                     .get_or_init(|| Mutex::new(AiSuggestion::load()))
                     .lock()
@@ -126,7 +177,11 @@ pub fn run_ai_coach_window() {
                     .and_then(|g| g.clone());
 
                 let old_f = SelectObject(hdc, f_head as _);
-                let usage = AiUsageStats::load();
+                let usage = CACHED_USAGE
+                    .get_or_init(|| Mutex::new(AiUsageStats::load()))
+                    .lock()
+                    .map(|g| g.clone())
+                    .unwrap_or_default();
                 let model_name = sug_opt
                     .as_ref()
                     .map(|s| s.model.as_str())
@@ -246,7 +301,14 @@ pub fn run_ai_coach_window() {
 
     unsafe {
         let cfg = AiCoachConfig::load_or_create();
+        CFG_SIG.store(file_sig(&config_path()), Ordering::Relaxed);
+        let _ = CACHED_CFG.set(Mutex::new(cfg.clone()));
+        let usage = AiUsageStats::load();
+        USAGE_SIG.store(file_sig(&usage_path()), Ordering::Relaxed);
+        LAST_MILLI_VND.store(usage.total_milli_vnd, Ordering::Relaxed);
+        let _ = CACHED_USAGE.set(Mutex::new(usage));
         CLICK_THROUGH.store(cfg.click_through, Ordering::Relaxed);
+        SUG_SIG.store(file_sig(&suggestion_path()), Ordering::Relaxed);
         if let Some(sug) = AiSuggestion::load() {
             LAST_UPDATED_AT.store(sug.updated_at, Ordering::Relaxed);
             let store = LAST_SUGGESTION.get_or_init(|| Mutex::new(None));

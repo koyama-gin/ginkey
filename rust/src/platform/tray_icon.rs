@@ -38,6 +38,7 @@ pub mod win {
 
     const WM_TRAYICON: u32 = WM_USER + 20;
     const WM_UPDATE_BADGE: u32 = WM_USER + 21;
+    const WM_SYNC_AI_COACH: u32 = WM_USER + 22;
 
     const CMD_MODE_VI: usize = 1001;
     const CMD_MODE_JP: usize = 1002;
@@ -269,6 +270,18 @@ pub mod win {
                 }
                 return 0;
             }
+            WM_SYNC_AI_COACH => {
+                if let Some(st) = TRAY_STATE.get() {
+                    let cfg = AiCoachConfig::load_or_create();
+                    let mut host = st.miniapps.lock().unwrap();
+                    if cfg.enabled {
+                        host.start("ai_coach");
+                    } else {
+                        host.stop("ai_coach");
+                    }
+                }
+                return 0;
+            }
             WM_COMMAND => {
                 let cmd = wp & 0xFFFF;
                 if let Some(st) = TRAY_STATE.get() {
@@ -428,6 +441,17 @@ pub mod win {
             if h != 0 {
                 unsafe {
                     PostMessageW(h as HWND, WM_UPDATE_BADGE, 0, 0);
+                }
+            }
+        }
+    }
+
+    pub fn notify_ai_toggled() {
+        if let Some(st) = TRAY_STATE.get() {
+            let h = *st.hwnd.lock().unwrap();
+            if h != 0 {
+                unsafe {
+                    PostMessageW(h as HWND, WM_SYNC_AI_COACH, 0, 0);
                 }
             }
         }

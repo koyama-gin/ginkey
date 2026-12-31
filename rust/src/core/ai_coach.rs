@@ -678,31 +678,70 @@ impl AiSuggestion {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
-        let mut lines: Vec<String> = fs::read_to_string(&path)
-            .map(|c| {
-                c.lines()
-                    .map(|l| l.trim().to_string())
-                    .filter(|l| !l.is_empty() && l != "[" && l != "]")
-                    .map(|l| l.trim_end_matches(',').to_string())
-                    .collect()
-            })
+        let mut items = fs::read_to_string(&path)
+            .map(|c| parse_history_json(&c))
             .unwrap_or_default();
-        let compact = self.to_json().replace('\n', " ");
-        lines.push(compact);
-        if lines.len() > 50 {
-            let drain = lines.len() - 50;
-            lines.drain(0..drain);
+        items.push(self.clone());
+        if items.len() > 50 {
+            let drain = items.len() - 50;
+            items.drain(0..drain);
         }
         let mut out = String::from("[\n");
-        for (i, line) in lines.iter().enumerate() {
-            let comma = if i + 1 < lines.len() { "," } else { "" };
-            out.push_str(&format!("  {}{}\n", line, comma));
+        for (i, item) in items.iter().enumerate() {
+            let compact = item.to_json().trim().replace('\n', " ");
+            let comma = if i + 1 < items.len() { "," } else { "" };
+            out.push_str(&format!("  {}{}\n", compact, comma));
         }
         out.push_str("]\n");
         let tmp = path.with_extension("json.tmp");
         fs::write(&tmp, out)?;
         fs::rename(&tmp, &path)
     }
+}
+
+pub fn parse_history_json(s: &str) -> Vec<AiSuggestion> {
+    let mut res = Vec::new();
+    let bytes = s.as_bytes();
+    let mut i = 0usize;
+    let mut in_str = false;
+    let mut esc = false;
+    let mut depth = 0i32;
+    let mut obj_start: Option<usize> = None;
+
+    while i < bytes.len() {
+        let b = bytes[i];
+        if in_str {
+            if esc {
+                esc = false;
+            } else if b == b'\\' {
+                esc = true;
+            } else if b == b'"' {
+                in_str = false;
+            }
+            i += 1;
+            continue;
+        }
+        match b {
+            b'"' => in_str = true,
+            b'{' => {
+                if depth == 0 {
+                    obj_start = Some(i);
+                }
+                depth += 1;
+            }
+            b'}' => {
+                depth -= 1;
+                if depth == 0 {
+                    if let Some(start) = obj_start.take() {
+                        res.push(AiSuggestion::from_json(&s[start..=i]));
+                    }
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    res
 }
 
 #[derive(Debug, Default)]

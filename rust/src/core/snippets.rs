@@ -128,3 +128,24 @@ pub fn match_snippet_suffix(buf: &str, snippets: &[(String, String)]) -> Option<
     }
     None
 }
+
+/// Match snippet suffix even when Vietnamese Telex transformed the active word (e.g. ";ots" -> ";ót").
+pub fn match_snippet_with_telex(
+    displayed_buf: &str,
+    raw_word: &str,
+    displayed_word: &str,
+    snippets: &[(String, String)],
+) -> Option<(usize, String)> {
+    if let Some(hit) = match_snippet_suffix(displayed_buf, snippets) {
+        return Some(hit);
+    }
+    if !raw_word.is_empty() && displayed_buf.ends_with(displayed_word) {
+        let prefix = &displayed_buf[..displayed_buf.len() - displayed_word.len()];
+        let raw_candidate = format!("{}{}", prefix, raw_word);
+        if let Some((raw_bs, expansion)) = match_snippet_suffix(&raw_candidate, snippets) {
+            let screen_bs = raw_bs.saturating_sub(raw_word.chars().count()) + displayed_word.chars().count();
+            return Some((screen_bs, expansion));
+        }
+    }
+    None
+}

@@ -2,11 +2,12 @@
 
 use trikey_win11::core::ai_coach::{
     build_request_spec, estimate_cost_milli_vnd, extract_response_text, extract_token_usage,
-    format_vnd, is_sensitive_app, parse_ai_suggestion, AiCoachConfig, AiSuggestion, AiUsageStats,
-    SentenceTracker, MODEL_PRESETS,
+    format_vnd, is_sensitive_app, parse_ai_suggestion, parse_history_json, AiCoachConfig,
+    AiSuggestion, AiUsageStats, SentenceTracker, MODEL_PRESETS,
 };
 use trikey_win11::core::snippets::{
-    default_snippets, match_snippet_suffix, snippets_from_json, snippets_to_json,
+    default_snippets, match_snippet_suffix, match_snippet_with_telex, snippets_from_json,
+    snippets_to_json,
 };
 use trikey_win11::miniapps::jp_vocab::{
     vocab_add, vocab_delete, vocab_from_json, vocab_to_json, vocab_update, VocabEntry,
@@ -260,6 +261,44 @@ fn test_snippets_roundtrip_and_matching() {
     );
     // Must not match inside another word
     assert_eq!(match_snippet_suffix("abc;ty", &items), None);
+
+    // Telex-transformed trigger ";ots" -> ";ót" still matches!
+    assert_eq!(
+        match_snippet_with_telex("hello ;ót", "ots", "ót", &items),
+        Some((3, "お疲れ様です。".to_string()))
+    );
+}
+
+#[test]
+fn test_parse_history_json_multiline() {
+    let raw = r#"[
+      {
+        "source": "xin chao.",
+        "en": "Hello.",
+        "ipa": "/həˈloʊ/",
+        "jp": "こんにちは。",
+        "model": "gemini-3.5-flash-lite",
+        "status": "ready",
+        "error": "",
+        "last_milli_vnd": 100,
+        "updated_at": 123456
+      },
+      {
+        "source": "tam biet.",
+        "en": "Goodbye.",
+        "ipa": "/ɡʊdˈbaɪ/",
+        "jp": "さようなら。",
+        "model": "gemini-3.5-flash-lite",
+        "status": "ready",
+        "error": "",
+        "last_milli_vnd": 110,
+        "updated_at": 123457
+      }
+    ]"#;
+    let items = parse_history_json(raw);
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[0].en, "Hello.");
+    assert_eq!(items[1].jp, "さようなら。");
 }
 
 #[test]

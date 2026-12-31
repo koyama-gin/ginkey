@@ -218,6 +218,14 @@ pub fn romaji_to_hiragana(romaji: &str, finalize: bool) -> String {
     let is_sokuon_c = |b: u8| matches!(b, b'b'..=b'd' | b'f'..=b'h' | b'j'..=b'm' | b'p'..=b't' | b'v'..=b'x' | b'z');
 
     while i < n {
+        if bytes[i] >= 0x80 {
+            if let Some(ch) = s[i..].chars().next() {
+                out.push(ch);
+                i += ch.len_utf8();
+                continue;
+            }
+        }
+
         // Sokuon: double consonant (except n) -> っ
         if i + 1 < n && bytes[i] == bytes[i + 1] && is_sokuon_c(bytes[i]) {
             out.push('っ');
@@ -235,7 +243,7 @@ pub fn romaji_to_hiragana(romaji: &str, finalize: bool) -> String {
         // Longest match 4 -> 1
         let mut matched = false;
         for len in (1..=4).rev() {
-            if i + len <= n {
+            if i + len <= n && s.is_char_boundary(i + len) {
                 let chunk = &s[i..i + len];
                 if let Some(&(_, kana)) = ROMAJI_TABLE.iter().find(|&&(k, _)| k == chunk) {
                     out.push_str(kana);

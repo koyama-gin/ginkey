@@ -24,6 +24,28 @@ fn main() {
 
     #[cfg(windows)]
     {
+        use std::ffi::c_void;
+        use std::ptr::null;
+        use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS};
+
+        extern "system" {
+            fn CreateMutexW(
+                lp_mutex_attributes: *const c_void,
+                b_initial_owner: i32,
+                lp_name: *const u16,
+            ) -> *mut c_void;
+        }
+
+        let mutex_name: Vec<u16> = "Local\\TriKeyWin11SingleInstance"
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+        let h_mutex = unsafe { CreateMutexW(null(), 0, mutex_name.as_ptr()) };
+        if !h_mutex.is_null() && unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
+            unsafe { CloseHandle(h_mutex as _) };
+            return;
+        }
+
         use trikey_win11::platform::tray_icon::win::start_tray_thread;
         use trikey_win11::platform::win32_backend::win::{run_global_hook, Win32Injector};
         {
@@ -37,6 +59,9 @@ fn main() {
         let injector = Arc::new(Win32Injector::new());
         run_global_hook(engine, injector);
         miniapps.lock().unwrap().stop_all();
+        if !h_mutex.is_null() {
+            unsafe { CloseHandle(h_mutex as _) };
+        }
     }
 
     #[cfg(not(windows))]
