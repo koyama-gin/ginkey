@@ -51,7 +51,17 @@ cargo build --release
 
 Output binary: `rust/target/release/ginkey.exe` (or run `rust\build_release.bat`).
 
-> **Note:** Existing `~/.trikey_win11` config files are automatically migrated to `~/.ginkey` on first launch.
+### Offline Japanese Dictionary (`jp_dict.tsv`)
+
+Place `jp_dict.tsv` next to `ginkey.exe` (included in `Ginkey-v1.0.0-win-x64.zip`) or generate it anytime from Google's open-source Mozc dictionary (89,371 readings, ~3.8 MB):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File rust\scripts\build_jp_dict.ps1
+```
+
+> **Notes:**
+> - Existing `~/.trikey_win11` config files are automatically migrated to `~/.ginkey` on first launch.
+> - The `python/` directory is kept as a legacy prototype; active development is in `rust/`.
 
 ## License
 
