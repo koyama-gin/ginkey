@@ -21,9 +21,23 @@ pub fn run_ai_coach_window() {
         WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
     };
 
-    const OVERLAY_W: i32 = 400;
-    const OVERLAY_H: i32 = 144;
+    const OVERLAY_W: i32 = 240;
+    const OVERLAY_H: i32 = 132;
     const TIMER_POLL: usize = 1;
+
+    fn short_model_label(model: &str) -> &str {
+        model
+            .strip_prefix("google/")
+            .or_else(|| model.strip_prefix("openai/"))
+            .unwrap_or(model)
+            .strip_prefix("gemini-")
+            .unwrap_or_else(|| {
+                model
+                    .strip_prefix("google/")
+                    .or_else(|| model.strip_prefix("openai/"))
+                    .unwrap_or(model)
+            })
+    }
 
     static LAST_UPDATED_AT: AtomicU64 = AtomicU64::new(0);
     static LAST_MILLI_VND: AtomicU64 = AtomicU64::new(u64::MAX);
@@ -91,10 +105,10 @@ pub fn run_ai_coach_window() {
 
                 SetBkMode(hdc, TRANSPARENT as i32);
                 let font_name = wide("Yu Gothic UI");
-                let f_head = CreateFontW(-13, 0, 0, 0, 700, 0, 0, 0, 0, 0, 0, 0, 0, font_name.as_ptr());
-                let f_body = CreateFontW(-13, 0, 0, 0, 600, 0, 0, 0, 0, 0, 0, 0, 0, font_name.as_ptr());
-                let f_ipa = CreateFontW(-11, 0, 0, 0, 400, 0, 0, 0, 0, 0, 0, 0, 0, font_name.as_ptr());
-                let f_foot = CreateFontW(-11, 0, 0, 0, 400, 0, 0, 0, 0, 0, 0, 0, 0, font_name.as_ptr());
+                let f_head = CreateFontW(-11, 0, 0, 0, 700, 0, 0, 0, 0, 0, 0, 0, 0, font_name.as_ptr());
+                let f_body = CreateFontW(-12, 0, 0, 0, 600, 0, 0, 0, 0, 0, 0, 0, 0, font_name.as_ptr());
+                let f_ipa = CreateFontW(-10, 0, 0, 0, 400, 0, 0, 0, 0, 0, 0, 0, 0, font_name.as_ptr());
+                let f_foot = CreateFontW(-10, 0, 0, 0, 400, 0, 0, 0, 0, 0, 0, 0, 0, font_name.as_ptr());
 
                 let cfg = AiCoachConfig::load_or_create();
                 let sug_opt = LAST_SUGGESTION
@@ -113,11 +127,11 @@ pub fn run_ai_coach_window() {
                 let per_cost = sug_opt
                     .as_ref()
                     .filter(|s| s.status == "ready" && s.last_milli_vnd > 0)
-                    .map(|s| format!(" · {}/câu", format_vnd(s.last_milli_vnd)))
+                    .map(|s| format!(" · {}", format_vnd(s.last_milli_vnd)))
                     .unwrap_or_default();
-                let header = wide(&format!("AI Coach · {}{}", model_name, per_cost));
+                let header = wide(&format!("AI · {}{}", short_model_label(model_name), per_cost));
                 SetTextColor(hdc, 0x00FDC593);
-                let mut r_head = RECT { left: 10, top: 6, right: OVERLAY_W - 10, bottom: 24 };
+                let mut r_head = RECT { left: 8, top: 4, right: OVERLAY_W - 8, bottom: 18 };
                 DrawTextW(hdc, header.as_ptr(), -1, &mut r_head, DT_LEFT | DT_SINGLELINE);
 
                 SelectObject(hdc, f_body as _);
@@ -125,71 +139,71 @@ pub fn run_ai_coach_window() {
                     Some(sug) if sug.status == "ready" => {
                         SetTextColor(hdc, 0x00FFF6D6);
                         let en_txt = wide(&format!("EN: {}", sug.en));
-                        let mut r_en = RECT { left: 10, top: 26, right: OVERLAY_W - 10, bottom: 56 };
+                        let mut r_en = RECT { left: 8, top: 20, right: OVERLAY_W - 8, bottom: 52 };
                         DrawTextW(hdc, en_txt.as_ptr(), -1, &mut r_en, DT_LEFT | DT_WORDBREAK);
 
                         if !sug.ipa.is_empty() {
                             SelectObject(hdc, f_ipa as _);
                             SetTextColor(hdc, 0x00D6C6B8);
                             let ipa_txt = wide(&sug.ipa);
-                            let mut r_ipa = RECT { left: 10, top: 57, right: OVERLAY_W - 10, bottom: 83 };
+                            let mut r_ipa = RECT { left: 8, top: 53, right: OVERLAY_W - 8, bottom: 77 };
                             DrawTextW(hdc, ipa_txt.as_ptr(), -1, &mut r_ipa, DT_LEFT | DT_WORDBREAK);
                             SelectObject(hdc, f_body as _);
                         }
 
                         SetTextColor(hdc, 0x009CE8FF);
                         let jp_txt = wide(&format!("JP: {}", sug.jp));
-                        let jp_top = if sug.ipa.is_empty() { 60 } else { 85 };
-                        let mut r_jp = RECT { left: 10, top: jp_top, right: OVERLAY_W - 10, bottom: 119 };
+                        let jp_top = if sug.ipa.is_empty() { 54 } else { 79 };
+                        let mut r_jp = RECT { left: 8, top: jp_top, right: OVERLAY_W - 8, bottom: 111 };
                         DrawTextW(hdc, jp_txt.as_ptr(), -1, &mut r_jp, DT_LEFT | DT_WORDBREAK);
 
                         SelectObject(hdc, f_foot as _);
                         SetTextColor(hdc, 0x00B8B0AE);
-                        let src_short: String = sug.source.chars().take(34).collect();
+                        let src_short: String = sug.source.chars().take(18).collect();
                         let foot = wide(&format!(
                             "Tổng: {} · \"{}\"",
                             format_vnd(usage.total_milli_vnd),
                             src_short
                         ));
-                        let mut r_foot = RECT { left: 10, top: 122, right: OVERLAY_W - 10, bottom: 138 };
+                        let mut r_foot = RECT { left: 8, top: 114, right: OVERLAY_W - 8, bottom: 128 };
                         DrawTextW(hdc, foot.as_ptr(), -1, &mut r_foot, DT_LEFT | DT_SINGLELINE);
                     }
                     Some(sug) if sug.status == "loading" => {
                         SetTextColor(hdc, 0x00E0E0E0);
-                        let msg_txt = wide("Đang gợi ý câu EN / IPA / JP...");
-                        let mut r_msg = RECT { left: 10, top: 34, right: OVERLAY_W - 10, bottom: 64 };
-                        DrawTextW(hdc, msg_txt.as_ptr(), -1, &mut r_msg, DT_LEFT | DT_SINGLELINE);
+                        let msg_txt = wide("Đang gợi ý EN / IPA / JP...");
+                        let mut r_msg = RECT { left: 8, top: 24, right: OVERLAY_W - 8, bottom: 56 };
+                        DrawTextW(hdc, msg_txt.as_ptr(), -1, &mut r_msg, DT_LEFT | DT_WORDBREAK);
                         if usage.total_milli_vnd > 0 {
                             SelectObject(hdc, f_foot as _);
                             SetTextColor(hdc, 0x00B8B0AE);
                             let foot = wide(&format!("Tổng: {}", format_vnd(usage.total_milli_vnd)));
-                            let mut r_foot = RECT { left: 10, top: 122, right: OVERLAY_W - 10, bottom: 138 };
+                            let mut r_foot = RECT { left: 8, top: 114, right: OVERLAY_W - 8, bottom: 128 };
                             DrawTextW(hdc, foot.as_ptr(), -1, &mut r_foot, DT_LEFT | DT_SINGLELINE);
                         }
                     }
                     Some(sug) if sug.status == "error" => {
                         SetTextColor(hdc, 0x008080FF);
                         let msg_txt = wide(&format!("Lỗi: {}", sug.error));
-                        let mut r_msg = RECT { left: 10, top: 32, right: OVERLAY_W - 10, bottom: 112 };
+                        let mut r_msg = RECT { left: 8, top: 24, right: OVERLAY_W - 8, bottom: 110 };
                         DrawTextW(hdc, msg_txt.as_ptr(), -1, &mut r_msg, DT_LEFT | DT_WORDBREAK);
                         if usage.total_milli_vnd > 0 {
                             SelectObject(hdc, f_foot as _);
                             SetTextColor(hdc, 0x00B8B0AE);
                             let foot = wide(&format!("Tổng: {}", format_vnd(usage.total_milli_vnd)));
-                            let mut r_foot = RECT { left: 10, top: 122, right: OVERLAY_W - 10, bottom: 138 };
+                            let mut r_foot = RECT { left: 8, top: 114, right: OVERLAY_W - 8, bottom: 128 };
                             DrawTextW(hdc, foot.as_ptr(), -1, &mut r_foot, DT_LEFT | DT_SINGLELINE);
                         }
                     }
                     _ => {
                         SetTextColor(hdc, 0x00D8D4D4);
-                        let msg_txt = wide("Chuột phải Tray → Cài đặt AI (API Key) rồi gõ câu kết thúc bằng dấu . hoặc Enter.");
-                        let mut r_msg = RECT { left: 10, top: 32, right: OVERLAY_W - 10, bottom: 112 };
+                        let msg_txt = wide("Chuột phải Tray → Cài đặt AI (API Key) rồi gõ câu.");
+                        let mut r_msg = RECT { left: 8, top: 24, right: OVERLAY_W - 8, bottom: 110 };
                         DrawTextW(hdc, msg_txt.as_ptr(), -1, &mut r_msg, DT_LEFT | DT_WORDBREAK);
                         if usage.total_milli_vnd > 0 {
                             SelectObject(hdc, f_foot as _);
                             SetTextColor(hdc, 0x00B8B0AE);
                             let foot = wide(&format!("Tổng: {}", format_vnd(usage.total_milli_vnd)));
-                            let mut r_foot = RECT { left: 10, top: 122, right: OVERLAY_W - 10, bottom: 138 };
+                            let mut r_foot = RECT { left: 8, top: 114, right: OVERLAY_W - 8, bottom: 128 };
                             DrawTextW(hdc, foot.as_ptr(), -1, &mut r_foot, DT_LEFT | DT_SINGLELINE);
                         }
                     }
@@ -245,8 +259,8 @@ pub fn run_ai_coach_window() {
             cls.as_ptr(),
             title.as_ptr(),
             WS_POPUP,
-            sw - OVERLAY_W - 16,
-            sh - 290,
+            sw - 258,
+            sh - 276,
             OVERLAY_W,
             OVERLAY_H,
             null_mut(),

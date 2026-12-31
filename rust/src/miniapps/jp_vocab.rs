@@ -405,7 +405,7 @@ pub fn run_jp_vocab_window() {
         );
         SetLayeredWindowAttributes(hwnd, 0, 185, LWA_ALPHA);
         ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-        SetTimer(hwnd, TIMER_VOCAB, 25_000, None);
+        SetTimer(hwnd, TIMER_VOCAB, 60_000, None);
         SetTimer(hwnd, TIMER_POLL, 1_000, None);
         let mut msg: MSG = std::mem::zeroed();
         while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
