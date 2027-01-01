@@ -79,6 +79,8 @@ pub struct AiCoachConfig {
     pub opacity: u8,
     pub vocab_interval_sec: u64,
     pub monthly_budget_vnd: u64,
+    pub jp_vocab_enabled: bool,
+    pub switch_hotkey: String,
 }
 
 impl Default for AiCoachConfig {
@@ -95,6 +97,8 @@ impl Default for AiCoachConfig {
             opacity: 185,
             vocab_interval_sec: 60,
             monthly_budget_vnd: 5000,
+            jp_vocab_enabled: true,
+            switch_hotkey: "alt_space".to_string(),
         }
     }
 }
@@ -362,7 +366,7 @@ pub fn extract_json_u64_field(json: &str, key: &str) -> Option<u64> {
 impl AiCoachConfig {
     pub fn to_json(&self) -> String {
         format!(
-            "{{\n  \"enabled\": {},\n  \"provider\": \"{}\",\n  \"api_key\": \"{}\",\n  \"model\": \"{}\",\n  \"base_url\": \"{}\",\n  \"click_through\": {},\n  \"always_on_top\": {},\n  \"output_mode\": \"{}\",\n  \"opacity\": {},\n  \"vocab_interval_sec\": {},\n  \"monthly_budget_vnd\": {}\n}}\n",
+            "{{\n  \"enabled\": {},\n  \"provider\": \"{}\",\n  \"api_key\": \"{}\",\n  \"model\": \"{}\",\n  \"base_url\": \"{}\",\n  \"click_through\": {},\n  \"always_on_top\": {},\n  \"output_mode\": \"{}\",\n  \"opacity\": {},\n  \"vocab_interval_sec\": {},\n  \"monthly_budget_vnd\": {},\n  \"jp_vocab_enabled\": {},\n  \"switch_hotkey\": \"{}\"\n}}\n",
             self.enabled,
             json_escape(&self.provider),
             json_escape(&self.api_key),
@@ -374,6 +378,8 @@ impl AiCoachConfig {
             self.opacity,
             self.vocab_interval_sec,
             self.monthly_budget_vnd,
+            self.jp_vocab_enabled,
+            json_escape(&self.switch_hotkey),
         )
     }
 
@@ -420,6 +426,15 @@ impl AiCoachConfig {
         }
         if let Some(v) = extract_json_u64_field(s, "monthly_budget_vnd") {
             cfg.monthly_budget_vnd = v;
+        }
+        if let Some(v) = extract_json_bool_field(s, "jp_vocab_enabled") {
+            cfg.jp_vocab_enabled = v;
+        }
+        if let Some(v) = extract_json_string_field(s, "switch_hotkey") {
+            let k = v.trim().to_ascii_lowercase();
+            if matches!(k.as_str(), "alt_space" | "alt_shift_space" | "shift_space" | "ctrl_alt_m") {
+                cfg.switch_hotkey = k;
+            }
         }
         cfg
     }

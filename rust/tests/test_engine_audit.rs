@@ -494,3 +494,25 @@ fn test_full_audit_english_w_escape_tab_guard_and_extended_romaji() {
     assert_eq!(romaji_to_hiragana("tsa", true), "つぁ");
     assert_eq!(romaji_to_hiragana("whi", true), "うぃ");
 }
+
+#[test]
+fn test_uuw_to_uu_horn_and_escape() {
+    for (raw, expected) in [
+        ("Suuw", "Sưu"),
+        ("suuw", "sưu"),
+        ("SUUW", "SƯU"),
+        ("luuw", "lưu"),
+        ("huuw", "hưu"),
+        ("muuw", "mưu"),
+        ("buuw", "bưu"),
+        ("cuuws", "cứu"),
+        ("cuusw", "cứu"),
+        ("huuwx", "hữu"),
+        ("huuxw", "hữu"),
+        ("tuuwj", "tựu"),
+        ("tuujw", "tựu"),
+        ("suuww", "suuw"),
+    ] {
+        assert_eq!(telex_process(raw, true, true).0, expected, "raw={}", raw);
+    }
+}

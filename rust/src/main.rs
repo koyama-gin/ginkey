@@ -46,11 +46,16 @@ fn main() {
             return;
         }
 
+        use ginkey::platform::toast::win::ensure_started as ensure_toast_started;
         use ginkey::platform::tray_icon::win::start_tray_thread;
-        use ginkey::platform::win32_backend::win::{run_global_hook, Win32Injector};
+        use ginkey::platform::win32_backend::win::{run_global_hook, set_switch_hotkey, Win32Injector};
+        set_switch_hotkey(&ai_cfg.switch_hotkey);
+        ensure_toast_started();
         {
             let mut host = miniapps.lock().unwrap();
-            host.start("jp_vocab");
+            if ai_cfg.jp_vocab_enabled {
+                host.start("jp_vocab");
+            }
             if ai_cfg.enabled {
                 host.start("ai_coach");
             }

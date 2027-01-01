@@ -12,7 +12,7 @@
   - Natural Telex (`as` → `á`, `car` → `cả`, `gì` / `gìn`, sticky-Shift `VIệt`) with double-tap or `Esc` escape (`ass` → `as`, `carr` → `car`, `itss` → `its`).
   - Automatic English/code preservation (`the`, `for`, `are`, `myVar`, `snake_case`, URLs, `git`).
 - **Seamless Japanese Flow (`JP_FLOW`)**:
-  - `Shift+Space` or `Tab` converts Romaji → Hiragana / Katakana / Kanji; `1–6` selects candidates; `Tab` / `Space` commits safely without accidental `Enter` sends (`350ms` Enter Guard).
+  - `Alt+Space` (or `Tab`) converts Romaji → Hiragana / Katakana / Kanji; `1–6` selects candidates; `Tab` / `Space` commits safely without accidental `Enter` sends (`350ms` Enter Guard).
   - `Tab` automatically passes through in `EN` mode and code/terminal apps (`code.exe`, `windowsterminal.exe`, `cmd.exe`, `powershell.exe`, etc.).
 - **AI Bilingual Writing Coach (`~/.ginkey/ai_coach.json`)**:
   - Translucent, click-through overlay that auto-expands upward to fit `EN`, `IPA` pronunciation, and `JP` suggestions.
@@ -31,7 +31,7 @@
 
 | Shortcut | Action |
 |---|---|
-| `Shift + Space` | Toggle `VI/EN` ↔ `日本語` |
+| `Alt + Space` | Toggle `VI/EN` ↔ `日本語` |
 | `Ctrl + Alt + M` | Toggle `VI/EN` ↔ `日本語` |
 | `Tab` | Convert & cycle Japanese candidates (passes through in `EN` / Terminal / IDE) |
 | `Esc` | Revert active word to raw ASCII (or return from `日本語` to `VI/EN`) |
@@ -44,7 +44,7 @@
 
 ## Quick Start (Windows 11)
 
-1. Download **`Ginkey-v1.0.0-win-x64.zip`** from the [Releases](../../releases) page.
+1. Download **`Ginkey-v1.0.1-win-x64.zip`** from the [Releases](../../releases) page.
 2. Extract the archive (keep `jp_dict.tsv` next to `ginkey.exe` for the 89k+ offline Japanese dictionary).
 3. Run **`ginkey.exe`**. Right-click the tray icon (`VI` / `あ` / `EN`) to switch modes, manage Japanese vocab, edit snippets, or open `ai_coach.json` to add your AI API key.
 
@@ -64,7 +64,7 @@ Output binary: `rust/target/release/ginkey.exe` (or run `rust\build_release.bat`
 
 ### Offline Japanese Dictionary (`jp_dict.tsv`)
 
-Place `jp_dict.tsv` next to `ginkey.exe` (included in `Ginkey-v1.0.0-win-x64.zip`) or generate it anytime from Google's open-source Mozc dictionary (89,371 readings, ~3.8 MB):
+Place `jp_dict.tsv` next to `ginkey.exe` (included in `Ginkey-v1.0.1-win-x64.zip`) or generate it anytime from Google's open-source Mozc dictionary (89,371 readings, ~3.8 MB):
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File rust\scripts\build_jp_dict.ps1

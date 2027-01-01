@@ -61,6 +61,10 @@ pub mod win {
     const CMD_OPACITY_LOW: usize = 1030;
     const CMD_OPACITY_MED: usize = 1031;
     const CMD_OPACITY_HIGH: usize = 1032;
+    const CMD_HK_ALT_SPACE: usize = 1040;
+    const CMD_HK_ALT_SHIFT_SPACE: usize = 1041;
+    const CMD_HK_SHIFT_SPACE: usize = 1042;
+    const CMD_HK_CTRL_ALT_M: usize = 1043;
     const CMD_AI_MODEL_BASE: usize = 1100;
 
     struct TrayState {
@@ -76,10 +80,27 @@ pub mod win {
         s.encode_utf16().chain(std::iter::once(0)).collect()
     }
 
+    fn hotkey_label(key: &str) -> &'static str {
+        match key {
+            "alt_shift_space" => "Alt+Shift+Space",
+            "shift_space" => "Shift+Space",
+            "ctrl_alt_m" => "Ctrl+Alt+M",
+            _ => "Alt+Space",
+        }
+    }
+
+    fn show_mode_toast(mode: InputMode) {
+        match mode {
+            InputMode::AutoViEn => crate::platform::toast::win::show_toast("VI / EN", 0x00EB6325),
+            InputMode::JpFlow => crate::platform::toast::win::show_toast("日本語  (JP)", 0x002626DC),
+            InputMode::EnOnly => crate::platform::toast::win::show_toast("EN  (English)", 0x00699605),
+        }
+    }
+
     fn mode_badge(mode: InputMode) -> (&'static str, u32, &'static str) {
         match mode {
-            InputMode::AutoViEn => ("VI", 0x00EB6325, "Ginkey [VI/EN] — Shift+Space: VI↔JP | Esc: VI/EN"),
-            InputMode::JpFlow => ("あ", 0x002626DC, "Ginkey [日本語] — Shift+Space / Esc: về VI/EN"),
+            InputMode::AutoViEn => ("VI", 0x00EB6325, "Ginkey [VI/EN] — Alt+Space: VI↔JP | Esc: VI/EN"),
+            InputMode::JpFlow => ("あ", 0x002626DC, "Ginkey [日本語] — Alt+Space / Esc: về VI/EN"),
             InputMode::EnOnly => ("EN", 0x00699605, "Ginkey [EN] — Right-Click: Menu"),
         }
     }
@@ -165,7 +186,7 @@ pub mod win {
 
         // 1. Input modes (top-level for 1-click switch)
         let m_vi = wide("VI / EN  (Việt - Anh)");
-        let m_jp = wide("日本語  (Shift+Space)");
+        let m_jp = wide(&format!("日本語  ({})", hotkey_label(&ai_cfg.switch_hotkey)));
         let m_en = wide("EN  (Thuần Tiếng Anh)");
         AppendMenuW(hmenu, MF_STRING | if cur_mode == InputMode::AutoViEn { MF_CHECKED } else { 0 }, CMD_MODE_VI, m_vi.as_ptr());
         AppendMenuW(hmenu, MF_STRING | if cur_mode == InputMode::JpFlow { MF_CHECKED } else { 0 }, CMD_MODE_JP, m_jp.as_ptr());
@@ -262,6 +283,19 @@ pub mod win {
         // 5. Settings submenu
         let hsub_settings = CreatePopupMenu();
         if !hsub_settings.is_null() {
+            let hsub_hk = CreatePopupMenu();
+            if !hsub_hk.is_null() {
+                let l_hk_alt = wide("Alt + Space  (Mặc định)");
+                let l_hk_alt_shift = wide("Alt + Shift + Space");
+                let l_hk_shift = wide("Shift + Space");
+                let l_hk_cam = wide("Chỉ Ctrl + Alt + M");
+                AppendMenuW(hsub_hk, MF_STRING | if ai_cfg.switch_hotkey == "alt_space" { MF_CHECKED } else { 0 }, CMD_HK_ALT_SPACE, l_hk_alt.as_ptr());
+                AppendMenuW(hsub_hk, MF_STRING | if ai_cfg.switch_hotkey == "alt_shift_space" { MF_CHECKED } else { 0 }, CMD_HK_ALT_SHIFT_SPACE, l_hk_alt_shift.as_ptr());
+                AppendMenuW(hsub_hk, MF_STRING | if ai_cfg.switch_hotkey == "shift_space" { MF_CHECKED } else { 0 }, CMD_HK_SHIFT_SPACE, l_hk_shift.as_ptr());
+                AppendMenuW(hsub_hk, MF_STRING | if ai_cfg.switch_hotkey == "ctrl_alt_m" { MF_CHECKED } else { 0 }, CMD_HK_CTRL_ALT_M, l_hk_cam.as_ptr());
+                let l_hk = wide("Phím chuyển VI ↔ JP");
+                AppendMenuW(hsub_settings, MF_POPUP, hsub_hk as usize, l_hk.as_ptr());
+            }
             let l_snippets = wide("Chữ tắt / Macro (snippets.json)");
             let l_startup = wide("Khởi động cùng Windows");
             AppendMenuW(hsub_settings, MF_STRING, CMD_OPEN_SNIPPETS, l_snippets.as_ptr());
@@ -290,6 +324,7 @@ pub mod win {
                     if let Some(st) = TRAY_STATE.get() {
                         let new_mode = st.engine.lock().unwrap_or_else(|e| e.into_inner()).toggle_vi_jp();
                         apply_tray_badge(hwnd, new_mode, false);
+                        show_mode_toast(new_mode);
                     }
                     return 0;
                 } else if ev == WM_RBUTTONUP {
@@ -326,6 +361,7 @@ pub mod win {
                             eng.reset_word();
                             drop(eng);
                             apply_tray_badge(hwnd, InputMode::AutoViEn, false);
+                            show_mode_toast(InputMode::AutoViEn);
                         }
                         CMD_MODE_JP => {
                             let mut eng = st.engine.lock().unwrap_or_else(|e| e.into_inner());
@@ -333,6 +369,7 @@ pub mod win {
                             eng.reset_word();
                             drop(eng);
                             apply_tray_badge(hwnd, InputMode::JpFlow, false);
+                            show_mode_toast(InputMode::JpFlow);
                         }
                         CMD_MODE_EN => {
                             let mut eng = st.engine.lock().unwrap_or_else(|e| e.into_inner());
@@ -340,9 +377,25 @@ pub mod win {
                             eng.reset_word();
                             drop(eng);
                             apply_tray_badge(hwnd, InputMode::EnOnly, false);
+                            show_mode_toast(InputMode::EnOnly);
                         }
                         CMD_TOGGLE_MINIAPP => {
-                            st.miniapps.lock().unwrap_or_else(|e| e.into_inner()).toggle("jp_vocab");
+                            let now_on = st.miniapps.lock().unwrap_or_else(|e| e.into_inner()).toggle("jp_vocab");
+                            let mut cfg = AiCoachConfig::load_or_create();
+                            cfg.jp_vocab_enabled = now_on;
+                            let _ = cfg.save();
+                        }
+                        CMD_HK_ALT_SPACE | CMD_HK_ALT_SHIFT_SPACE | CMD_HK_SHIFT_SPACE | CMD_HK_CTRL_ALT_M => {
+                            let key = match cmd {
+                                CMD_HK_ALT_SHIFT_SPACE => "alt_shift_space",
+                                CMD_HK_SHIFT_SPACE => "shift_space",
+                                CMD_HK_CTRL_ALT_M => "ctrl_alt_m",
+                                _ => "alt_space",
+                            };
+                            let mut cfg = AiCoachConfig::load_or_create();
+                            cfg.switch_hotkey = key.to_string();
+                            let _ = cfg.save();
+                            crate::platform::win32_backend::win::set_switch_hotkey(key);
                         }
                         CMD_VOCAB_MANAGER => {
                             let mut host = st.miniapps.lock().unwrap_or_else(|e| e.into_inner());

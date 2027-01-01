@@ -68,8 +68,33 @@ pub mod win {
     };
 
     use crate::core::ai_coach::{is_sensitive_app, AiCoachConfig, AiCoachWorker, AiSuggestion, SentenceTracker};
-    use crate::core::engine::TriKeyEngine;
+    use crate::core::engine::{InputMode, TriKeyEngine};
     use crate::core::snippets::{load_snippets_or_init, match_snippet_with_telex, snippets_path};
+
+    const HK_ALT_SPACE: u8 = 0;
+    const HK_ALT_SHIFT_SPACE: u8 = 1;
+    const HK_SHIFT_SPACE: u8 = 2;
+    const HK_CTRL_ALT_M: u8 = 3;
+
+    static SWITCH_HOTKEY: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(HK_ALT_SPACE);
+
+    pub fn set_switch_hotkey(key: &str) {
+        let val = match key {
+            "alt_shift_space" => HK_ALT_SHIFT_SPACE,
+            "shift_space" => HK_SHIFT_SPACE,
+            "ctrl_alt_m" => HK_CTRL_ALT_M,
+            _ => HK_ALT_SPACE,
+        };
+        SWITCH_HOTKEY.store(val, Ordering::Relaxed);
+    }
+
+    fn show_mode_toast(mode: InputMode) {
+        match mode {
+            InputMode::AutoViEn => crate::platform::toast::win::show_toast("VI / EN", 0x00EB6325),
+            InputMode::JpFlow => crate::platform::toast::win::show_toast("日本語  (JP)", 0x002626DC),
+            InputMode::EnOnly => crate::platform::toast::win::show_toast("EN  (English)", 0x00699605),
+        }
+    }
 
     const CF_UNICODETEXT: u32 = 13;
     const LLMHF_INJECTED: u32 = 0x0000_0001;
@@ -442,9 +467,35 @@ pub mod win {
                 let vk = kb.vkCode as u16;
 
                 if let Some(st) = HOOK_STATE.get() {
+                    let hk = SWITCH_HOTKEY.load(Ordering::Relaxed);
+                    let alt_space_hit = (hk == HK_ALT_SPACE && alt && !ctrl && !win && !shift && vk == VK_SPACE)
+                        || (hk == HK_ALT_SHIFT_SPACE && alt && shift && !ctrl && !win && vk == VK_SPACE);
+                    if alt_space_hit {
+                        let new_mode = st.engine.lock().ok().map(|mut eng| eng.toggle_vi_jp());
+                        // Mask bare-Alt release so Windows does not activate the app menu bar
+                        let mask = INPUT {
+                            r#type: INPUT_KEYBOARD,
+                            Anonymous: INPUT_0 {
+                                ki: KEYBDINPUT {
+                                    wVk: 0xFF,
+                                    wScan: 0,
+                                    dwFlags: KEYEVENTF_KEYUP,
+                                    time: 0,
+                                    dwExtraInfo: 0,
+                                },
+                            },
+                        };
+                        SendInput(1, &mask, std::mem::size_of::<INPUT>() as i32);
+                        if let Some(m) = new_mode {
+                            show_mode_toast(m);
+                        }
+                        crate::platform::tray_icon::win::notify_mode_changed();
+                        return 1;
+                    }
                     if ctrl && alt && !win && vk == b'M' as u16 {
-                        if let Ok(mut eng) = st.engine.lock() {
-                            eng.toggle_vi_jp();
+                        let new_mode = st.engine.lock().ok().map(|mut eng| eng.toggle_vi_jp());
+                        if let Some(m) = new_mode {
+                            show_mode_toast(m);
                         }
                         crate::platform::tray_icon::win::notify_mode_changed();
                         return 1;
@@ -502,6 +553,11 @@ pub mod win {
                                     0,
                                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
                                 );
+                                if is_top {
+                                    crate::platform::toast::win::show_toast("Always on Top: TẮT", 0x004A4A4A);
+                                } else {
+                                    crate::platform::toast::win::show_toast("Always on Top: BẬT", 0x00699605);
+                                }
                             }
                         });
                         return 1;
@@ -571,12 +627,13 @@ pub mod win {
                     }
 
                     let prev_mode = eng.mode;
-                    let act = if vk == VK_SPACE && shift {
+                    let act = if vk == VK_SPACE && shift && SWITCH_HOTKEY.load(Ordering::Relaxed) == HK_SHIFT_SPACE {
                         if eng.should_ignore_shift_space_toggle() {
                             eng.handle_space(false)
                         } else {
-                            eng.toggle_vi_jp();
+                            let new_mode = eng.toggle_vi_jp();
                             drop(eng);
+                            show_mode_toast(new_mode);
                             crate::platform::tray_icon::win::notify_mode_changed();
                             return 1;
                         }

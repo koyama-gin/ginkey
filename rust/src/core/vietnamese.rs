@@ -791,6 +791,28 @@ pub fn telex_process(raw: &str, modern_tone: bool, auto_english_restore: bool) -
                 continue;
             }
 
+            // 2b) uu -> ưu (e.g. Suuw -> Sưu, luuw -> lưu, cuuws -> cứu) and double-w escape (suuww -> suuw)
+            for i in 0..bases.len().saturating_sub(1) {
+                if bases[i] == 'u' && bases[i + 1] == 'u' && !escaped.contains("w") {
+                    let (_, t0, u0) = strip_tone(chars[i]);
+                    chars[i] = with_tone('ư', t0, u0);
+                    modified = true;
+                    applied = true;
+                    break;
+                } else if bases[i] == 'ư' && bases[i + 1] == 'u' {
+                    let (_, t0, u0) = strip_tone(chars[i]);
+                    chars[i] = with_tone('u', t0, u0);
+                    chars.push(ch);
+                    escaped.insert("w");
+                    last_escape = Some((raw_idx, "w"));
+                    applied = true;
+                    break;
+                }
+            }
+            if applied {
+                continue;
+            }
+
             // 3) Single vowel a/o/u -> ă/ơ/ư
             for i in (0..chars.len()).rev() {
                 let (b, t, u) = strip_tone(chars[i]);
