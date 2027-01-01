@@ -21,6 +21,7 @@ fn test_ai_coach_default_config_uses_cheapest_fast_model() {
     assert!(cfg.always_on_top);
     assert!(cfg.jp_vocab_enabled);
     assert_eq!(cfg.switch_hotkey, "alt_space");
+    assert!(cfg.jp_sentence_mode);
     assert_eq!(cfg.provider, "gemini");
     assert_eq!(cfg.model, "gemini-2.5-flash-lite");
     assert!(!MODEL_PRESETS.is_empty());
@@ -44,6 +45,7 @@ fn test_ai_coach_config_json_roundtrip() {
         monthly_budget_vnd: 10000,
         jp_vocab_enabled: false,
         switch_hotkey: "alt_shift_space".to_string(),
+        jp_sentence_mode: false,
     };
     let json = cfg.to_json();
     let parsed = AiCoachConfig::from_json(&json);

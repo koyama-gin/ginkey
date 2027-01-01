@@ -12,7 +12,8 @@
   - Gõ Telex tự nhiên (`as` → `á`, `car` → `cả`, `gì` / `gìn`, sửa lỗi dính phím Shift `VIệt` → `Việt`), hỗ trợ gõ đúp hoặc nhấn `Esc` để giữ nguyên ký tự gốc (`ass` → `as`, `carr` → `car`, `itss` → `its`, `cowws` → `cows`).
   - Tự động bảo toàn từ tiếng Anh và code (`the`, `for`, `are`, `myVar`, `snake_case`, URL, `git`).
 - **Gõ Tiếng Nhật mượt mà (`JP_FLOW`)**:
-  - Nhấn `Alt+Space` (hoặc `Tab`) để chuyển Romaji → Hiragana / Katakana / Kanji; phím `1–6` để chọn ứng viên; `Tab` / `Space` xác nhận an toàn tránh bấm nhầm `Enter` gửi tin nhắn (`350ms` Enter Guard).
+  - **Chuyển đổi cả câu kiểu Windows IME** (Viterbi + đầy đủ ma trận kết nối Mozc 2.672×2.672 trong `jp_dict.bin`): gõ liền cả câu không dấu cách (vd: `watashihagakkouniikimasu`) rồi bấm `Tab` → `私は学校に行きます`. Dùng `←/→` chuyển cụm, `Shift+←/→` co giãn ranh giới cụm, `Tab`/`Shift+Tab` đổi ứng viên, `1–9` chọn rồi tự nhảy cụm kế, `Esc` về Hiragana, `Enter` chốt. Tự học lựa chọn hay dùng tại `~/.ginkey/jp_learn.json`.
+  - Nhấn `Alt+Space` (hoặc `Tab`) để chuyển Romaji → Hiragana / Katakana / Kanji; `Tab` / `Space` xác nhận an toàn tránh bấm nhầm `Enter` gửi tin nhắn (`350ms` Enter Guard).
   - Phím `Tab` tự động đi qua bình thường (pass-through) ở chế độ `EN` và trong các ứng dụng code/terminal (`code.exe`, `windowsterminal.exe`, `cmd.exe`, `powershell.exe`, v.v.).
 - **AI Bilingual Writing Coach (`~/.ginkey/ai_coach.json`)**:
   - Overlay bán trong suốt, bấm xuyên (click-through), tự động mở rộng lên trên để hiển thị gợi ý `EN`, phiên âm `IPA` và `JP`.
@@ -33,7 +34,8 @@
 |---|---|
 | `Alt + Space` | Chuyển đổi `VI/EN` ↔ `日本語` |
 | `Ctrl + Alt + M` | Chuyển đổi `VI/EN` ↔ `日本語` |
-| `Tab` | Chuyển đổi & duyệt ứng viên tiếng Nhật (đi qua bình thường ở `EN` / Terminal / IDE) |
+| `Tab` / `Shift + Tab` | Chuyển đổi cả câu tiếng Nhật & duyệt ứng viên của cụm đang chọn (đi qua bình thường ở `EN` / Terminal / IDE) |
+| `← / →` · `Shift + ← / →` | Khi đang chuyển đổi tiếng Nhật: chuyển cụm / co giãn ranh giới cụm |
 | `Esc` | Hoàn nguyên từ đang gõ về ASCII gốc (hoặc thoát từ `日本語` về `VI/EN`) |
 | `Ctrl + Alt + E` | Sao chép gợi ý **Tiếng Anh** mới nhất từ AI Coach |
 | `Ctrl + Alt + J` | Sao chép gợi ý **Tiếng Nhật** mới nhất từ AI Coach |
@@ -44,8 +46,8 @@
 
 ## Cài đặt & Sử dụng nhanh (Windows 11)
 
-1. Tải **`Ginkey-v1.0.1-win-x64.zip`** từ trang [Releases](../../releases).
-2. Giải nén toàn bộ (giữ file `jp_dict.tsv` cùng thư mục với `ginkey.exe` để dùng bộ từ điển tiếng Nhật offline 89k+ từ).
+1. Tải **`Ginkey-v1.1.0-win-x64.zip`** từ trang [Releases](../../releases).
+2. Giải nén toàn bộ (giữ `jp_dict.bin` và `jp_dict.tsv` cùng thư mục với `ginkey.exe` để dùng chuyển đổi cả câu tiếng Nhật offline).
 3. Chạy **`ginkey.exe`**. Nhấp chuột phải vào biểu tượng trên khay hệ thống (`VI` / `あ` / `EN`) để đổi chế độ gõ, quản lý từ vựng tiếng Nhật, chỉnh sửa chữ tắt, hoặc mở `ai_coach.json` để thêm API key AI.
 
 ---
@@ -64,7 +66,7 @@ File thực thi đầu ra: `rust/target/release/ginkey.exe` (hoặc chạy trự
 
 ### Từ điển Tiếng Nhật Offline (`jp_dict.tsv`)
 
-Đặt file `jp_dict.tsv` cùng thư mục với `ginkey.exe` (đã đóng gói sẵn trong `Ginkey-v1.0.1-win-x64.zip`) hoặc tự tạo lại bất cứ lúc nào từ bộ từ điển mã nguồn mở Mozc của Google (89.371 mục đọc, ~3.8 MB):
+Đặt `jp_dict.bin` (332k mục đọc + ma trận kết nối Mozc đầy đủ) và `jp_dict.tsv` cùng thư mục với `ginkey.exe` (đã đóng gói sẵn trong `Ginkey-v1.1.0-win-x64.zip`). Có thể tạo lại `jp_dict.tsv` hoặc rebuild `jp_dict.bin` bằng `rust/tools/dictgen`:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File rust\scripts\build_jp_dict.ps1

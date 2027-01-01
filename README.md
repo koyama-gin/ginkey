@@ -12,7 +12,8 @@
   - Natural Telex (`as` → `á`, `car` → `cả`, `gì` / `gìn`, sticky-Shift `VIệt`) with double-tap or `Esc` escape (`ass` → `as`, `carr` → `car`, `itss` → `its`).
   - Automatic English/code preservation (`the`, `for`, `are`, `myVar`, `snake_case`, URLs, `git`).
 - **Seamless Japanese Flow (`JP_FLOW`)**:
-  - `Alt+Space` (or `Tab`) converts Romaji → Hiragana / Katakana / Kanji; `1–6` selects candidates; `Tab` / `Space` commits safely without accidental `Enter` sends (`350ms` Enter Guard).
+  - **Windows-IME-style whole-sentence conversion** (Viterbi + full Mozc 2,672×2,672 connection matrix in `jp_dict.bin`): type a full sentence without spaces (e.g. `watashihagakkouniikimasu`) and press `Tab` → `私は学校に行きます`. Navigate segments with `←/→`, resize boundaries with `Shift+←/→`, cycle candidates with `Tab`/`Shift+Tab` or `1–9` (select & jump to next segment), `Esc` to revert to Hiragana, `Enter` to commit. Learns frequent choices locally in `~/.ginkey/jp_learn.json`.
+  - `Alt+Space` (or `Tab`) converts Romaji → Hiragana / Katakana / Kanji; `Tab` / `Space` commits safely without accidental `Enter` sends (`350ms` Enter Guard).
   - `Tab` automatically passes through in `EN` mode and code/terminal apps (`code.exe`, `windowsterminal.exe`, `cmd.exe`, `powershell.exe`, etc.).
 - **AI Bilingual Writing Coach (`~/.ginkey/ai_coach.json`)**:
   - Translucent, click-through overlay that auto-expands upward to fit `EN`, `IPA` pronunciation, and `JP` suggestions.
@@ -33,7 +34,8 @@
 |---|---|
 | `Alt + Space` | Toggle `VI/EN` ↔ `日本語` |
 | `Ctrl + Alt + M` | Toggle `VI/EN` ↔ `日本語` |
-| `Tab` | Convert & cycle Japanese candidates (passes through in `EN` / Terminal / IDE) |
+| `Tab` / `Shift + Tab` | Convert whole Japanese sentence & cycle candidates of focused segment (passes through in `EN` / Terminal / IDE) |
+| `← / →` · `Shift + ← / →` | While converting JP: move between segments / resize segment boundary |
 | `Esc` | Revert active word to raw ASCII (or return from `日本語` to `VI/EN`) |
 | `Ctrl + Alt + E` | Copy latest AI Coach **English** suggestion |
 | `Ctrl + Alt + J` | Copy latest AI Coach **Japanese** suggestion |
@@ -44,8 +46,8 @@
 
 ## Quick Start (Windows 11)
 
-1. Download **`Ginkey-v1.0.1-win-x64.zip`** from the [Releases](../../releases) page.
-2. Extract the archive (keep `jp_dict.tsv` next to `ginkey.exe` for the 89k+ offline Japanese dictionary).
+1. Download **`Ginkey-v1.1.0-win-x64.zip`** from the [Releases](../../releases) page.
+2. Extract the archive (keep `jp_dict.bin` and `jp_dict.tsv` next to `ginkey.exe` for offline whole-sentence Japanese conversion).
 3. Run **`ginkey.exe`**. Right-click the tray icon (`VI` / `あ` / `EN`) to switch modes, manage Japanese vocab, edit snippets, or open `ai_coach.json` to add your AI API key.
 
 ---
@@ -64,7 +66,7 @@ Output binary: `rust/target/release/ginkey.exe` (or run `rust\build_release.bat`
 
 ### Offline Japanese Dictionary (`jp_dict.tsv`)
 
-Place `jp_dict.tsv` next to `ginkey.exe` (included in `Ginkey-v1.0.1-win-x64.zip`) or generate it anytime from Google's open-source Mozc dictionary (89,371 readings, ~3.8 MB):
+Place `jp_dict.bin` (332k readings + lossless Mozc connection matrix) and `jp_dict.tsv` next to `ginkey.exe` (included in `Ginkey-v1.1.0-win-x64.zip`). You can regenerate `jp_dict.tsv` anytime or rebuild `jp_dict.bin` using `rust/tools/dictgen`:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File rust\scripts\build_jp_dict.ps1

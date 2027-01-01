@@ -2,6 +2,10 @@
 //! Includes nn+vowel moraic-n handling (ninniku -> にんにく, konnichiwa -> こんにちは).
 
 use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, OnceLock};
+
+use super::lattice::{convert as viterbi_convert, convert_with_forced_len, DictBin, Segment};
 
 const ROMAJI_TABLE: &[(&str, &str)] = &[
     ("ltsu", "っ"), ("xtsu", "っ"),
@@ -292,6 +296,7 @@ pub fn romaji_to_hiragana(romaji: &str, finalize: bool) -> String {
 
 pub struct JapaneseConverter {
     dict: HashMap<String, Vec<String>>,
+    bin_dict: Arc<OnceLock<Option<Arc<DictBin>>>>,
 }
 
 impl Default for JapaneseConverter {
@@ -306,7 +311,10 @@ impl JapaneseConverter {
         for &(k, vals) in BUILTIN_JP_DICT {
             dict.insert(k.to_string(), vals.iter().map(|v| v.to_string()).collect());
         }
-        let mut conv = Self { dict };
+        let mut conv = Self {
+            dict,
+            bin_dict: Arc::new(OnceLock::new()),
+        };
         for path in Self::external_dict_paths() {
             if path.exists() {
                 conv.load_tsv_file(&path);
@@ -314,6 +322,93 @@ impl JapaneseConverter {
             }
         }
         conv
+    }
+
+    pub fn external_bin_dict_paths() -> Vec<PathBuf> {
+        let mut paths = Vec::new();
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(dir) = exe.parent() {
+                paths.push(dir.join("jp_dict.bin"));
+            }
+        }
+        paths.push(crate::core::ai_coach::data_dir().join("jp_dict.bin"));
+        paths
+    }
+
+    /// Spawn a background thread to load `jp_dict.bin` without blocking the keyboard hook.
+    pub fn start_load_bin_async(&self) {
+        let slot = Arc::clone(&self.bin_dict);
+        if slot.get().is_some() {
+            return;
+        }
+        std::thread::spawn(move || {
+            let loaded = Self::external_bin_dict_paths()
+                .into_iter()
+                .find(|p| p.exists())
+                .and_then(|p| DictBin::load(&p).ok())
+                .map(Arc::new);
+            let _ = slot.set(loaded);
+        });
+    }
+
+    /// Load a specific `jp_dict.bin` synchronously (useful for tests / tools).
+    pub fn load_bin_sync(&self, path: &std::path::Path) -> bool {
+        if let Ok(d) = DictBin::load(path) {
+            let _ = self.bin_dict.set(Some(Arc::new(d)));
+            return true;
+        }
+        false
+    }
+
+    pub fn bin_dict(&self) -> Option<&Arc<DictBin>> {
+        self.bin_dict.get().and_then(|o| o.as_ref())
+    }
+
+    /// Whole-sentence conversion into selectable segments (Viterbi if `jp_dict.bin` is loaded,
+    /// otherwise fallback single-segment using existing `jp_dict.tsv` greedy conversion).
+    pub fn convert_sentence(&self, hira: &str) -> Vec<Segment> {
+        if hira.is_empty() {
+            return Vec::new();
+        }
+        if let Some(bin) = self.bin_dict() {
+            return viterbi_convert(bin, hira, &[]);
+        }
+        let cands = self.get_candidates_from_hiragana(hira);
+        let best = cands.first().cloned().unwrap_or_else(|| hira.to_string());
+        let mut seg = Segment::from_single(hira.to_string(), best, 0, 0, 0);
+        for c in cands {
+            if !seg.cands.iter().any(|x| x.surface == c) {
+                seg.cands.push(super::lattice::Cand {
+                    surface: c,
+                    lid: 0,
+                    rid: 0,
+                    cost: 100,
+                });
+            }
+        }
+        vec![seg]
+    }
+
+    /// Resize segment `focus` by `delta` characters (-1 or +1) and re-run Viterbi on the tail.
+    pub fn resize_segment(&self, hira: &str, segs: &[Segment], focus: usize, delta: isize) -> Option<Vec<Segment>> {
+        let bin = self.bin_dict()?;
+        if focus >= segs.len() {
+            return None;
+        }
+        let cur_len = segs[focus].reading.chars().count() as isize;
+        let new_len = cur_len + delta;
+        let prefix_chars: usize = segs[..focus].iter().map(|s| s.reading.chars().count()).sum();
+        let total_chars = hira.chars().count();
+        let max_allowed = total_chars.saturating_sub(prefix_chars) as isize;
+        if new_len < 1 || new_len > max_allowed {
+            return None;
+        }
+        let new_segs = convert_with_forced_len(bin, hira, &segs[..focus], Some(new_len as usize));
+        if new_segs.len() > focus {
+            Some(new_segs)
+        } else {
+            None
+        }
     }
 
     pub fn external_dict_paths() -> Vec<std::path::PathBuf> {

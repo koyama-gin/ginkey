@@ -17,6 +17,10 @@ Generation script:
   `rust/scripts/build_jp_dict.ps1` extracts reading/surface pairs (sorted by
   cost) from Mozc's `src/data/dictionary_oss/dictionary00.txt` into
   `jp_dict.tsv`.
+  `rust/tools/dictgen` compiles Mozc's `dictionary00.txt`–`dictionary09.txt`,
+  `id.def`, and `connection_single_column.txt` (commit
+  `83e3c2bc7dd937cdfaeefc12dffce68a1e4a58bb`) into `jp_dict.bin` for Viterbi
+  whole-sentence Japanese conversion.
 
 Original Mozc / NAIST (IPAdic) / ICOT / Okinawa Dictionary license notices:
 

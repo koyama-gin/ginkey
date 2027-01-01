@@ -19,7 +19,11 @@ fn main() {
     }
 
     let ai_cfg = ginkey::core::ai_coach::AiCoachConfig::load_or_create();
-    let engine = Arc::new(Mutex::new(TriKeyEngine::new(TriKeyConfig::default())));
+    let tcfg = TriKeyConfig {
+        jp_sentence_mode: ai_cfg.jp_sentence_mode,
+        ..Default::default()
+    };
+    let engine = Arc::new(Mutex::new(TriKeyEngine::new(tcfg)));
     let miniapps = Arc::new(Mutex::new(MiniAppHost::new()));
 
     #[cfg(windows)]
@@ -46,11 +50,13 @@ fn main() {
             return;
         }
 
+        use ginkey::platform::candidate_window::win::ensure_started as ensure_cand_started;
         use ginkey::platform::toast::win::ensure_started as ensure_toast_started;
         use ginkey::platform::tray_icon::win::start_tray_thread;
         use ginkey::platform::win32_backend::win::{run_global_hook, set_switch_hotkey, Win32Injector};
         set_switch_hotkey(&ai_cfg.switch_hotkey);
         ensure_toast_started();
+        ensure_cand_started();
         {
             let mut host = miniapps.lock().unwrap();
             if ai_cfg.jp_vocab_enabled {

@@ -81,6 +81,7 @@ pub struct AiCoachConfig {
     pub monthly_budget_vnd: u64,
     pub jp_vocab_enabled: bool,
     pub switch_hotkey: String,
+    pub jp_sentence_mode: bool,
 }
 
 impl Default for AiCoachConfig {
@@ -99,6 +100,7 @@ impl Default for AiCoachConfig {
             monthly_budget_vnd: 5000,
             jp_vocab_enabled: true,
             switch_hotkey: "alt_space".to_string(),
+            jp_sentence_mode: true,
         }
     }
 }
@@ -366,7 +368,7 @@ pub fn extract_json_u64_field(json: &str, key: &str) -> Option<u64> {
 impl AiCoachConfig {
     pub fn to_json(&self) -> String {
         format!(
-            "{{\n  \"enabled\": {},\n  \"provider\": \"{}\",\n  \"api_key\": \"{}\",\n  \"model\": \"{}\",\n  \"base_url\": \"{}\",\n  \"click_through\": {},\n  \"always_on_top\": {},\n  \"output_mode\": \"{}\",\n  \"opacity\": {},\n  \"vocab_interval_sec\": {},\n  \"monthly_budget_vnd\": {},\n  \"jp_vocab_enabled\": {},\n  \"switch_hotkey\": \"{}\"\n}}\n",
+            "{{\n  \"enabled\": {},\n  \"provider\": \"{}\",\n  \"api_key\": \"{}\",\n  \"model\": \"{}\",\n  \"base_url\": \"{}\",\n  \"click_through\": {},\n  \"always_on_top\": {},\n  \"output_mode\": \"{}\",\n  \"opacity\": {},\n  \"vocab_interval_sec\": {},\n  \"monthly_budget_vnd\": {},\n  \"jp_vocab_enabled\": {},\n  \"switch_hotkey\": \"{}\",\n  \"jp_sentence_mode\": {}\n}}\n",
             self.enabled,
             json_escape(&self.provider),
             json_escape(&self.api_key),
@@ -380,6 +382,7 @@ impl AiCoachConfig {
             self.monthly_budget_vnd,
             self.jp_vocab_enabled,
             json_escape(&self.switch_hotkey),
+            self.jp_sentence_mode,
         )
     }
 
@@ -435,6 +438,9 @@ impl AiCoachConfig {
             if matches!(k.as_str(), "alt_space" | "alt_shift_space" | "shift_space" | "ctrl_alt_m") {
                 cfg.switch_hotkey = k;
             }
+        }
+        if let Some(v) = extract_json_bool_field(s, "jp_sentence_mode") {
+            cfg.jp_sentence_mode = v;
         }
         cfg
     }

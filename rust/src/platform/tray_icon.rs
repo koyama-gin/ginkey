@@ -65,6 +65,7 @@ pub mod win {
     const CMD_HK_ALT_SHIFT_SPACE: usize = 1041;
     const CMD_HK_SHIFT_SPACE: usize = 1042;
     const CMD_HK_CTRL_ALT_M: usize = 1043;
+    const CMD_JP_SENTENCE_MODE: usize = 1044;
     const CMD_AI_MODEL_BASE: usize = 1100;
 
     struct TrayState {
@@ -296,8 +297,10 @@ pub mod win {
                 let l_hk = wide("Phím chuyển VI ↔ JP");
                 AppendMenuW(hsub_settings, MF_POPUP, hsub_hk as usize, l_hk.as_ptr());
             }
+            let l_jp_sent = wide("Chuyển cả câu JP (Tab — Mozc)");
             let l_snippets = wide("Chữ tắt / Macro (snippets.json)");
             let l_startup = wide("Khởi động cùng Windows");
+            AppendMenuW(hsub_settings, MF_STRING | if ai_cfg.jp_sentence_mode { MF_CHECKED } else { 0 }, CMD_JP_SENTENCE_MODE, l_jp_sent.as_ptr());
             AppendMenuW(hsub_settings, MF_STRING, CMD_OPEN_SNIPPETS, l_snippets.as_ptr());
             AppendMenuW(hsub_settings, MF_STRING | if is_startup_enabled() { MF_CHECKED } else { 0 }, CMD_TOGGLE_STARTUP, l_startup.as_ptr());
             let m_settings = wide("Cài đặt");
@@ -396,6 +399,16 @@ pub mod win {
                             cfg.switch_hotkey = key.to_string();
                             let _ = cfg.save();
                             crate::platform::win32_backend::win::set_switch_hotkey(key);
+                        }
+                        CMD_JP_SENTENCE_MODE => {
+                            let mut cfg = AiCoachConfig::load_or_create();
+                            cfg.jp_sentence_mode = !cfg.jp_sentence_mode;
+                            let enabled = cfg.jp_sentence_mode;
+                            let _ = cfg.save();
+                            if let Ok(mut eng) = st.engine.lock() {
+                                eng.config.jp_sentence_mode = enabled;
+                                eng.reset_word();
+                            }
                         }
                         CMD_VOCAB_MANAGER => {
                             let mut host = st.miniapps.lock().unwrap_or_else(|e| e.into_inner());

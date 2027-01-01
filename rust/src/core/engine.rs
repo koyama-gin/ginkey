@@ -11,7 +11,30 @@ use std::time::Instant;
 
 use super::config::TriKeyConfig;
 use super::japanese::{is_japanese_char, romaji_to_hiragana, JapaneseConverter};
+use super::jp_learn::JpLearner;
+use super::lattice::Segment;
 use super::vietnamese::{has_viet_diacritic, is_english_common, is_valid_vietnamese_syllable, telex_process};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArrowDir {
+    Left,
+    Right,
+    Up,
+    Down,
+}
+
+#[derive(Debug, Clone)]
+pub struct ConvState {
+    pub source_hira: String,
+    pub segs: Vec<Segment>,
+    pub focus: usize,
+}
+
+impl ConvState {
+    pub fn joined_surface(&self) -> String {
+        self.segs.iter().map(|s| s.surface.as_str()).collect()
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InputMode {
@@ -78,6 +101,8 @@ pub struct TriKeyEngine {
     pub jp_candidates: Vec<String>,
     pub selected_candidate_idx: usize,
     pub jp_selecting: bool,
+    pub conv: Option<ConvState>,
+    learner: JpLearner,
     committed_words: Vec<CommittedWord>,
     last_punct_at: Option<Instant>,
     last_jp_commit: Option<Instant>,
@@ -101,6 +126,8 @@ impl TriKeyEngine {
             jp_candidates: Vec::new(),
             selected_candidate_idx: 0,
             jp_selecting: false,
+            conv: None,
+            learner: JpLearner::load(),
             committed_words: Vec::new(),
             last_punct_at: None,
             last_jp_commit: None,
@@ -134,10 +161,19 @@ impl TriKeyEngine {
         self.mode = if self.mode == InputMode::JpFlow {
             InputMode::AutoViEn
         } else {
+            self.jp.start_load_bin_async();
             InputMode::JpFlow
         };
         self.reset_all_transient();
         self.mode
+    }
+
+    pub fn is_converting(&self) -> bool {
+        self.conv.is_some()
+    }
+
+    pub fn conversion_state(&self) -> Option<(&[Segment], usize)> {
+        self.conv.as_ref().map(|c| (c.segs.as_slice(), c.focus))
     }
 
     pub fn reset_word(&mut self) {
@@ -147,6 +183,7 @@ impl TriKeyEngine {
         self.jp_candidates.clear();
         self.selected_candidate_idx = 0;
         self.jp_selecting = false;
+        self.conv = None;
     }
 
     pub fn reset_all_transient(&mut self) {
@@ -228,8 +265,28 @@ impl TriKeyEngine {
     pub fn handle_char(&mut self, ch: char) -> OutputAction {
         self.just_inserted_double_space = None;
 
-        // Digit 1..=6 commits selected JP candidate
-        if self.jp_selecting && ch.is_ascii_digit() {
+        // Digit 1..=9 in whole-sentence converting mode: select candidate for focus & advance to next segment
+        if let Some(ref mut conv) = self.conv {
+            if ch.is_ascii_digit() {
+                let d = ch.to_digit(10).unwrap_or(0) as usize;
+                if d >= 1 && conv.focus < conv.segs.len() && d <= conv.segs[conv.focus].cands.len() {
+                    conv.segs[conv.focus].select_idx(d - 1);
+                    let new_disp = conv.joined_surface();
+                    let act = Self::diff_replace(&self.displayed_buffer, &new_disp);
+                    self.displayed_buffer = new_disp;
+                    self.last_committed_char = self.displayed_buffer.chars().last();
+                    if conv.focus + 1 < conv.segs.len() {
+                        conv.focus += 1;
+                    } else {
+                        self.finalize_jp_selection();
+                    }
+                    return act;
+                }
+            }
+        }
+
+        // Digit 1..=6 commits selected single-word JP candidate
+        if self.jp_selecting && self.conv.is_none() && ch.is_ascii_digit() {
             let d = ch.to_digit(10).unwrap_or(0) as usize;
             if d >= 1 && d <= self.jp_candidates.len() {
                 return self.select_candidate(d - 1);
@@ -250,11 +307,12 @@ impl TriKeyEngine {
                 OutputAction::emit(0, ch.to_string())
             }
             InputMode::JpFlow => {
-                if self.jp_selecting {
+                if self.jp_selecting || self.conv.is_some() {
                     self.finalize_jp_selection();
                 }
+                self.jp.start_load_bin_async();
                 self.raw_buffer.push(ch);
-                if self.config.auto_return_to_vi_en_on_telex {
+                if self.config.auto_return_to_vi_en_on_telex && self.raw_buffer.len() <= 6 {
                     if let Some(vi) = looks_like_non_japanese_telex(&self.raw_buffer, self.config.modern_tone_placement) {
                         self.mode = InputMode::AutoViEn;
                         let act = Self::diff_replace(&self.displayed_buffer, &vi);
@@ -359,6 +417,44 @@ impl TriKeyEngine {
                 return OutputAction::passthrough();
             }
         }
+        // Whole-sentence segment conversion cycling
+        if let Some(ref mut conv) = self.conv {
+            if let Some(seg) = conv.segs.get_mut(conv.focus) {
+                seg.next_cand();
+            }
+            let target = conv.joined_surface();
+            let act = Self::diff_replace(&self.displayed_buffer, &target);
+            self.displayed_buffer = target;
+            self.last_committed_char = self.displayed_buffer.chars().last();
+            return act;
+        }
+
+        // Start whole-sentence Viterbi conversion when enabled and binary dict is loaded
+        if self.config.jp_sentence_mode && self.jp.bin_dict().is_some() {
+            let hira = if is_kana {
+                self.raw_buffer.clone()
+            } else {
+                romaji_to_hiragana(&self.raw_buffer, true)
+            };
+            let mut segs = self.jp.convert_sentence(&hira);
+            if !segs.is_empty() {
+                self.learner.apply_to_segments(&mut segs);
+                self.mode = InputMode::JpFlow;
+                self.jp_selecting = true;
+                let conv = ConvState {
+                    source_hira: hira,
+                    segs,
+                    focus: 0,
+                };
+                let target = conv.joined_surface();
+                let act = Self::diff_replace(&self.displayed_buffer, &target);
+                self.displayed_buffer = target;
+                self.last_committed_char = self.displayed_buffer.chars().last();
+                self.conv = Some(conv);
+                return act;
+            }
+        }
+
         let cands = if is_kana {
             self.jp.get_candidates_from_hiragana(&self.raw_buffer)
         } else {
@@ -382,6 +478,89 @@ impl TriKeyEngine {
         act
     }
 
+    /// Shift+Tab selects previous candidate for the focused segment (or previous whole-buffer candidate).
+    pub fn handle_shift_tab(&mut self) -> OutputAction {
+        if let Some(ref mut conv) = self.conv {
+            if let Some(seg) = conv.segs.get_mut(conv.focus) {
+                seg.prev_cand();
+            }
+            let target = conv.joined_surface();
+            let act = Self::diff_replace(&self.displayed_buffer, &target);
+            self.displayed_buffer = target;
+            self.last_committed_char = self.displayed_buffer.chars().last();
+            return act;
+        }
+        if self.jp_selecting && !self.jp_candidates.is_empty() {
+            self.selected_candidate_idx = if self.selected_candidate_idx == 0 {
+                self.jp_candidates.len() - 1
+            } else {
+                self.selected_candidate_idx - 1
+            };
+            let target = self.jp_candidates[self.selected_candidate_idx].clone();
+            let act = Self::diff_replace(&self.displayed_buffer, &target);
+            self.displayed_buffer = target;
+            self.last_committed_char = self.displayed_buffer.chars().last();
+            return act;
+        }
+        OutputAction::passthrough()
+    }
+
+    /// Arrow keys while converting: ←/→ move segment focus, Shift+←/→ resize boundary, ↑/↓ cycle candidates.
+    pub fn handle_arrow(&mut self, dir: ArrowDir, shift: bool) -> OutputAction {
+        let Some(ref mut conv) = self.conv else {
+            return OutputAction::passthrough();
+        };
+        match (dir, shift) {
+            (ArrowDir::Left, false) => {
+                if conv.focus > 0 {
+                    conv.focus -= 1;
+                }
+                OutputAction::emit(0, "")
+            }
+            (ArrowDir::Right, false) => {
+                if conv.focus + 1 < conv.segs.len() {
+                    conv.focus += 1;
+                }
+                OutputAction::emit(0, "")
+            }
+            (ArrowDir::Up, _) => {
+                if let Some(seg) = conv.segs.get_mut(conv.focus) {
+                    seg.prev_cand();
+                }
+                let target = conv.joined_surface();
+                let act = Self::diff_replace(&self.displayed_buffer, &target);
+                self.displayed_buffer = target;
+                self.last_committed_char = self.displayed_buffer.chars().last();
+                act
+            }
+            (ArrowDir::Down, _) => {
+                if let Some(seg) = conv.segs.get_mut(conv.focus) {
+                    seg.next_cand();
+                }
+                let target = conv.joined_surface();
+                let act = Self::diff_replace(&self.displayed_buffer, &target);
+                self.displayed_buffer = target;
+                self.last_committed_char = self.displayed_buffer.chars().last();
+                act
+            }
+            (ArrowDir::Left, true) | (ArrowDir::Right, true) => {
+                let delta = if dir == ArrowDir::Right { 1 } else { -1 };
+                let src = conv.source_hira.clone();
+                let focus = conv.focus;
+                let old_segs = conv.segs.clone();
+                if let Some(new_segs) = self.jp.resize_segment(&src, &old_segs, focus, delta) {
+                    conv.segs = new_segs;
+                    let target = conv.joined_surface();
+                    let act = Self::diff_replace(&self.displayed_buffer, &target);
+                    self.displayed_buffer = target;
+                    self.last_committed_char = self.displayed_buffer.chars().last();
+                    return act;
+                }
+                OutputAction::emit(0, "")
+            }
+        }
+    }
+
     pub fn select_candidate(&mut self, idx: usize) -> OutputAction {
         if idx >= self.jp_candidates.len() {
             return OutputAction::emit(0, "");
@@ -397,6 +576,12 @@ impl TriKeyEngine {
     }
 
     fn finalize_jp_selection(&mut self) {
+        if let Some(conv) = self.conv.take() {
+            for seg in &conv.segs {
+                self.learner.record(&seg.reading, &seg.surface);
+            }
+            self.learner.save_if_dirty();
+        }
         self.last_committed_char = self.displayed_buffer.chars().last();
         self.reset_word();
         self.last_jp_commit = Some(Instant::now());
@@ -599,6 +784,15 @@ impl TriKeyEngine {
     pub fn handle_escape(&mut self) -> OutputAction {
         self.pending_double_space = false;
         self.just_inserted_double_space = None;
+        if self.conv.is_some() {
+            let hira = self.conv.as_ref().map(|c| c.source_hira.clone()).unwrap_or_default();
+            self.conv = None;
+            self.jp_selecting = false;
+            let act = Self::diff_replace(&self.displayed_buffer, &hira);
+            self.displayed_buffer = hira;
+            self.last_committed_char = self.displayed_buffer.chars().last();
+            return act;
+        }
         if !self.raw_buffer.is_empty() && self.displayed_buffer != self.raw_buffer {
             let raw = self.raw_buffer.clone();
             let act = Self::diff_replace(&self.displayed_buffer, &raw);

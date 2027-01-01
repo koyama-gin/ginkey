@@ -11,6 +11,7 @@ pub struct TriKeyConfig {
     pub auto_exit_jp_on_newline: bool,
     pub auto_return_to_vi_en_on_telex: bool,
     pub jp_enter_guard_ms: u64,
+    pub jp_sentence_mode: bool,
     pub auto_disable_in_code_apps: bool,
     pub per_app_modes: HashMap<String, String>,
 }
@@ -26,6 +27,7 @@ impl Default for TriKeyConfig {
             auto_exit_jp_on_newline: true,
             auto_return_to_vi_en_on_telex: true,
             jp_enter_guard_ms: 350,
+            jp_sentence_mode: true,
             auto_disable_in_code_apps: false,
             per_app_modes: HashMap::new(),
         }

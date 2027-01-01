@@ -68,7 +68,7 @@ pub mod win {
     };
 
     use crate::core::ai_coach::{is_sensitive_app, AiCoachConfig, AiCoachWorker, AiSuggestion, SentenceTracker};
-    use crate::core::engine::{InputMode, TriKeyEngine};
+    use crate::core::engine::{ArrowDir, InputMode, TriKeyEngine};
     use crate::core::snippets::{load_snippets_or_init, match_snippet_with_telex, snippets_path};
 
     const HK_ALT_SPACE: u8 = 0;
@@ -93,6 +93,19 @@ pub mod win {
             InputMode::AutoViEn => crate::platform::toast::win::show_toast("VI / EN", 0x00EB6325),
             InputMode::JpFlow => crate::platform::toast::win::show_toast("日本語  (JP)", 0x002626DC),
             InputMode::EnOnly => crate::platform::toast::win::show_toast("EN  (English)", 0x00699605),
+        }
+    }
+
+    fn sync_candidate_overlay(eng: &TriKeyEngine) {
+        if let Some((segs, focus)) = eng.conversion_state() {
+            let seg_labels: Vec<String> = segs.iter().map(|s| s.surface.clone()).collect();
+            let (cands, sel) = segs
+                .get(focus)
+                .map(|s| (s.cands.iter().map(|c| c.surface.clone()).collect(), s.sel))
+                .unwrap_or_default();
+            crate::platform::candidate_window::win::show_candidates(seg_labels, focus, cands, sel);
+        } else {
+            crate::platform::candidate_window::win::hide();
         }
     }
 
@@ -580,9 +593,32 @@ pub mod win {
                     }
 
                     // Navigation / Delete / Insert / Numpad keys reset word state
+                    // (except arrows while whole-sentence JP conversion is active)
+                    let arrow_dir = match vk {
+                        0x25 => Some(ArrowDir::Left),
+                        0x26 => Some(ArrowDir::Up),
+                        0x27 => Some(ArrowDir::Right),
+                        0x28 => Some(ArrowDir::Down),
+                        _ => None,
+                    };
+                    if let Some(dir) = arrow_dir {
+                        if let Ok(mut eng) = st.engine.lock() {
+                            if eng.is_converting() {
+                                let act = eng.handle_arrow(dir, shift);
+                                let app = eng.active_app.clone();
+                                sync_candidate_overlay(&eng);
+                                drop(eng);
+                                if act.consume_key && (act.backspaces > 0 || !act.text.is_empty()) {
+                                    st.injector.send(act, &app);
+                                }
+                                return 1;
+                            }
+                        }
+                    }
                     if matches!(vk, 0x21..=0x28 | 0x2D | 0x2E | 0x60..=0x6F) {
                         if let Ok(mut eng) = st.engine.lock() {
                             eng.reset_all_transient();
+                            sync_candidate_overlay(&eng);
                         }
                         if let Ok(mut tr) = st.tracker.lock() {
                             tr.on_reset();
@@ -639,6 +675,8 @@ pub mod win {
                         }
                     } else if vk == VK_SPACE {
                         eng.handle_space(false)
+                    } else if vk == VK_TAB && shift {
+                        eng.handle_shift_tab()
                     } else if vk == VK_TAB {
                         eng.handle_tab()
                     } else if vk == VK_RETURN {
@@ -653,6 +691,7 @@ pub mod win {
                         OutputAction::passthrough()
                     };
                     let mode_changed = eng.mode != prev_mode;
+                    sync_candidate_overlay(&eng);
                     drop(eng);
                     if app_changed || sensitive {
                         if let Ok(mut tr) = st.tracker.lock() {
